@@ -1,5 +1,7 @@
 name: Deploy to STAG-APP1
 
+# First gate: every push to main deploys here. Production is deliberately NOT
+# triggered by pushes — deploy-prod.yml is manual only, after staging verification.
 on:
   push:
     branches: [main]

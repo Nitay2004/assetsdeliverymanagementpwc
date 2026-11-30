@@ -1,16 +1,27 @@
 name: Deploy to PROD (DRServer-1)
 
-# Production deploy. Runs on the DRServer-1 self-hosted runner, which carries the
-# `production` label — the staging runner does not, so the two workflows can never
-# pick each other's machine.
+# Production deploy is MANUAL ONLY. Every push to main deploys staging via
+# deploy.yml; this workflow never runs on a push. After staging is verified and
+# the user says "haan", run this workflow with confirm=DEPLOY_TO_PROD.
 #
-# The `production` GitHub Environment is referenced so that repo admins can add
-# required reviewers under Settings → Environments → production. Without reviewers
-# configured the job runs straight away.
+# Runs on the DRServer-1 self-hosted runner, which carries the `production`
+# label — the staging runner does not, so the two workflows can never pick each
+# other's machine.
+#
+# The `production` GitHub Environment is referenced so repo admins can add
+# required reviewers under Settings → Environments → production. That adds a
+# second approval gate if configured.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Select DEPLOY_TO_PROD only after staging verification"
+        required: true
+        default: "CANCEL"
+        type: choice
+        options:
+          - CANCEL
+          - DEPLOY_TO_PROD
 
 concurrency:
   group: deploy-prod
@@ -21,6 +32,12 @@ jobs:
     runs-on: [self-hosted, production]
     environment: production
     steps:
+      - name: Confirm explicit production approval
+        if: ${{ inputs.confirm != 'DEPLOY_TO_PROD' }}
+        run: |
+          echo "::error::Production deploy cancelled. Re-run with confirm=DEPLOY_TO_PROD after staging testing."
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -80,8 +97,8 @@ jobs:
 
       - name: Health check
         run: |
-          port=$(grep -E '^APP_PORT=' /opt/asset-delivery-system/.env 2>/dev/null | cut -d= -f2 || echo 3001)
-          port=${port:-3001}
+          port=$(grep -E '^APP_PORT=' /opt/asset-delivery-system/.env 2>/dev/null | cut -d= -f2 || echo 3002)
+          port=${port:-3002}
           for i in $(seq 1 30); do
             code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/" || echo 000)
             echo "Attempt ${i}: HTTP ${code}"
