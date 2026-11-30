@@ -13,6 +13,7 @@ import { hasPriorDelivery } from "@/app/actions/assignment";
 import { isDeployedStatus } from "@/lib/inventory-status";
 import { hasReachedWarehouse } from "@/lib/reverse-pickup-config";
 import { validateEwayBillNumber } from "@/lib/eway-bill";
+import { actionFailure, actionSuccess, type ActionResult } from "@/lib/action-result";
 import { formatTime24 } from "@/lib/time-format";
 import { canCancelReversePickupShipment, canEditReversePickupAddress } from "@/lib/reverse-pickup-status";
 
@@ -1238,38 +1239,62 @@ export async function assignReversePickupDocket(formData: FormData) {
   revalidatePath("/dashboard/reverse-pickup");
 }
 
-export async function generateReversePickupEwayBill(formData: FormData) {
-  const user = await getSession();
-  requirePermission(user, "reverse-pickup", "canEdit");
+export async function generateReversePickupEwayBill(formData: FormData): Promise<ActionResult> {
+  try {
+    const user = await getSession();
+    requirePermission(user, "reverse-pickup", "canEdit");
 
-  const id = formData.get("id") as string;
-  const eWayBillNo = (formData.get("eWayBillNo") as string)?.trim() ?? "";
-  const eWayBillDocumentUrl = (formData.get("eWayBillDocumentUrl") as string) || null;
-  if (!id || !eWayBillNo) throw new Error("Request ID and e-way bill number are required.");
+    const id = (formData.get("id") as string)?.trim() ?? "";
+    const eWayBillNo = (formData.get("eWayBillNo") as string)?.trim() ?? "";
+    const eWayBillDocumentUrl = (formData.get("eWayBillDocumentUrl") as string) || null;
+    if (!id || !eWayBillNo) {
+      return actionFailure("Request ID and e-way bill number are required.");
+    }
 
-  const formatError = validateEwayBillNumber(eWayBillNo);
-  if (formatError) throw new Error(formatError);
+    const formatError = validateEwayBillNumber(eWayBillNo);
+    if (formatError) return actionFailure(formatError);
 
-  // The 12-digit number is unique across the GST portal, so it must be unique
-  // here too — otherwise two consignments end up sharing one bill.
-  const duplicate = await prisma.reversePickupRequest.findFirst({
-    where: { eWayBillNo, id: { not: id } },
-    select: { requestNumber: true },
-  });
-  if (duplicate) {
-    throw new Error(`E-Way Bill number is already used by request ${duplicate.requestNumber}.`);
+    // The 12-digit number is unique across the GST portal, so it must be unique
+    // here too — otherwise two consignments end up sharing one bill.
+    const duplicate = await prisma.reversePickupRequest.findFirst({
+      where: { eWayBillNo, id: { not: id } },
+      select: { requestNumber: true },
+    });
+    if (duplicate) {
+      return actionFailure(`E-Way Bill number is already used by request ${duplicate.requestNumber}.`);
+    }
+
+    // The bill is generated only after Finance has been asked for it.
+    const request = await prisma.reversePickupRequest.findUnique({
+      where: { id },
+      select: { status: true },
+    });
+    if (!request) return actionFailure("Reverse pickup request not found.");
+    if (request.status !== "EWAY_BILL_REQUESTED") {
+      return actionFailure(
+        `Generating an e-way bill is not allowed while the request is "${request.status}" (expected EWAY_BILL_REQUESTED).`
+      );
+    }
+
+    const claimed = await prisma.reversePickupRequest.updateMany({
+      where: { id, status: request.status },
+      data: { eWayBillNo, eWayBillDocumentUrl, status: "EWAY_BILL_GENERATED" },
+    });
+    if (claimed.count === 0) {
+      return actionFailure("Request status changed by another user. Please refresh and try again.");
+    }
+
+    revalidatePath("/dashboard/finance");
+    revalidatePath("/dashboard/reverse-pickup");
+    return actionSuccess();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message === "Unauthorized" || message === "Permission denied") {
+      return actionFailure(message);
+    }
+    console.error("[generateReversePickupEwayBill] failed", { error });
+    return actionFailure("Could not generate reverse pickup E-Way Bill. Check the server log for details.");
   }
-
-  // The bill is generated only after Finance has been asked for it.
-  await requireReversePickupStatus(id, ["EWAY_BILL_REQUESTED"], "Generating an e-way bill");
-
-  await prisma.reversePickupRequest.update({
-    where: { id },
-    data: { eWayBillNo, eWayBillDocumentUrl, status: "EWAY_BILL_GENERATED" },
-  });
-
-  revalidatePath("/dashboard/finance");
-  revalidatePath("/dashboard/reverse-pickup");
 }
 
 export async function cancelReversePickupShipment(formData: FormData) {

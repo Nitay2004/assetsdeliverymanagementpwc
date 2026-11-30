@@ -110,7 +110,11 @@ export function ReversePickupFinanceSection({ requests, canManage, dcIdMap, reve
       fd.set("id", requestId);
       fd.set("eWayBillNo", eWayBillNo.trim());
       if (attachmentUrl) fd.set("eWayBillDocumentUrl", attachmentUrl);
-      await generateReversePickupEwayBill(fd);
+      const result = await generateReversePickupEwayBill(fd);
+      if (!result.ok) {
+        toast({ title: "Error", description: result.error, variant: "error" });
+        return;
+      }
       toast({ title: "E-Way Bill Generated", description: "Reverse pickup E-Way bill has been generated.", variant: "success" });
       setEwayInputs(prev => { const n = { ...prev }; delete n[requestId]; return n; });
       setEwayFiles(prev => { const n = { ...prev }; delete n[requestId]; return n; });

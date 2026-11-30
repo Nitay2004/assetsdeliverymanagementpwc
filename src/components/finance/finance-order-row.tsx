@@ -186,7 +186,11 @@ export function FinanceOrderRow({ order, canManage, elementId, financeSubTab = "
         if (!res.ok) throw new Error(data.error || "Upload failed");
         attachmentUrl = data.url;
       }
-      await generateEwayBill(order.id, ewayBillInput.trim(), attachmentUrl);
+      const result = await generateEwayBill(order.id, ewayBillInput.trim(), attachmentUrl);
+      if (!result.ok) {
+        toast({ title: "Error", description: result.error, variant: "error" });
+        return;
+      }
       toast({ title: "E-Way Bill Generated", description: "E-Way bill number has been saved.", variant: "success" });
       setEwayBillInput("");
       setEwayFile(null);

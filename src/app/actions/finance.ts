@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { syncOrderTrackingStatus } from "@/lib/order-sync";
 import { orderTransitionError } from "@/lib/order-status";
 import { validateEwayBillNumber } from "@/lib/eway-bill";
+import { actionFailure, actionSuccess, type ActionResult } from "@/lib/action-result";
 
 export async function updateOrderFinance(
   orderId: string,
@@ -59,44 +60,65 @@ export async function deleteOrder(orderId: string) {
   throw new Error("Order deletion is disabled for compliance. Use soft-delete/audit workflow.");
 }
 
-export async function generateEwayBill(orderId: string, ewayBillNumber: string, ewayBillDocumentUrl?: string | null) {
-  const user = await getSession();
-  requirePermission(user, "finance", "canCreate");
+export async function generateEwayBill(
+  orderId: string,
+  ewayBillNumber: string,
+  ewayBillDocumentUrl?: string | null
+): Promise<ActionResult> {
+  try {
+    const user = await getSession();
+    requirePermission(user, "finance", "canCreate");
 
-  const order = await prisma.order.findUnique({
-    where: { id: orderId },
-    include: { dockets: { orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 1 } },
-  });
-  if (!order) throw new Error("Order not found.");
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { dockets: { orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 1 } },
+    });
+    if (!order) return actionFailure("Order not found.");
 
-  const docket = order.dockets[0];
-  if (!docket) throw new Error("No docket found for this order.");
+    const docket = order.dockets[0];
+    if (!docket) return actionFailure("No docket found for this order. Add/assign a docket before generating the E-Way Bill.");
 
-  const formatError = validateEwayBillNumber(ewayBillNumber);
-  if (formatError) throw new Error(formatError);
-  const duplicate = await prisma.docket.findFirst({
-    where: { ewayBillNumber, id: { not: docket.id } },
-  });
-  if (duplicate) throw new Error("E-Way Bill number already exists.");
+    const trimmedNumber = ewayBillNumber.trim();
+    const formatError = validateEwayBillNumber(trimmedNumber);
+    if (formatError) return actionFailure(formatError);
 
-  await prisma.docket.update({
-    where: { id: docket.id },
-    data: { ewayBillNumber, ewayBillDocumentUrl: ewayBillDocumentUrl ?? null },
-  });
+    const isRto = order.status === "RTO_EWAY_BILL_REQUESTED";
+    const targetStatus = isRto ? "RTO_EWAY_BILL_GENERATED" : "EWAY_BILL_GENERATED";
+    const transitionError = orderTransitionError(order.status, targetStatus);
+    if (transitionError) return actionFailure(transitionError);
 
-  const isRto = order.status === "RTO_EWAY_BILL_REQUESTED";
-  const targetStatus = isRto ? "RTO_EWAY_BILL_GENERATED" : "EWAY_BILL_GENERATED";
+    const duplicate = await prisma.docket.findFirst({
+      where: { ewayBillNumber: trimmedNumber, id: { not: docket.id } },
+      select: { id: true },
+    });
+    if (duplicate) return actionFailure("E-Way Bill number already exists.");
 
-  const transitionError = orderTransitionError(order.status, targetStatus);
-  if (transitionError) throw new Error(transitionError);
+    await prisma.$transaction(async (tx) => {
+      await tx.docket.update({
+        where: { id: docket.id },
+        data: { ewayBillNumber: trimmedNumber, ewayBillDocumentUrl: ewayBillDocumentUrl ?? null },
+      });
 
-  await prisma.order.update({
-    where: { id: orderId },
-    data: { status: targetStatus },
-  });
+      const claimed = await tx.order.updateMany({
+        where: { id: orderId, status: order.status },
+        data: { status: targetStatus },
+      });
+      if (claimed.count === 0) {
+        throw new Error("Order status changed by another user. Please refresh and try again.");
+      }
+    });
 
-  await syncOrderTrackingStatus(orderId, targetStatus);
+    await syncOrderTrackingStatus(orderId, targetStatus);
 
-  revalidatePath("/dashboard/finance");
-  revalidatePath("/dashboard/logistics");
+    revalidatePath("/dashboard/finance");
+    revalidatePath("/dashboard/logistics");
+    return actionSuccess();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message === "Unauthorized" || message === "Permission denied") {
+      return actionFailure(message);
+    }
+    console.error("[generateEwayBill] failed", { orderId, error });
+    return actionFailure("Could not generate E-Way Bill. Check the server log for details.");
+  }
 }
