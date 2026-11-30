@@ -12,11 +12,3 @@ export function actionSuccess(): ActionResult {
 export function actionFailure(error: string): ActionResult {
   return { ok: false, error };
 }
-
-// Useful when an expected failure happens inside a prisma.$transaction callback,
-// where an early `return` would only exit the callback and continue the action.
-export class ActionFailure extends Error {}
-
-export function failWith(message: string): never {
-  throw new ActionFailure(message);
-}

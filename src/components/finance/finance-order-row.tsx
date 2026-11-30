@@ -110,7 +110,6 @@ export function FinanceOrderRow({ order, canManage, elementId, financeSubTab = "
   const [showDcModal, setShowDcModal] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [ewayBillInput, setEwayBillInput] = useState("");
-  const [ewayDocketInput, setEwayDocketInput] = useState(order.dcNumber ?? "");
   const [ewayFile, setEwayFile] = useState<File | null>(null);
   const [editDocketId, setEditDocketId] = useState<string | null>(null);
   const [docketInput, setDocketInput] = useState("");
@@ -171,11 +170,6 @@ export function FinanceOrderRow({ order, canManage, elementId, financeSubTab = "
       toast({ title: "Error", description: "E-Way bill number is required.", variant: "error" });
       return;
     }
-    const missingDocket = order.dockets.length === 0;
-    if (missingDocket && !ewayDocketInput.trim()) {
-      toast({ title: "Error", description: "This order has no docket. Enter the docket number to continue.", variant: "error" });
-      return;
-    }
     setSaving(true);
     try {
       let attachmentUrl: string | null = null;
@@ -192,19 +186,13 @@ export function FinanceOrderRow({ order, canManage, elementId, financeSubTab = "
         if (!res.ok) throw new Error(data.error || "Upload failed");
         attachmentUrl = data.url;
       }
-      const result = await generateEwayBill(
-        order.id,
-        ewayBillInput.trim(),
-        attachmentUrl,
-        missingDocket ? ewayDocketInput.trim() : undefined
-      );
+      const result = await generateEwayBill(order.id, ewayBillInput.trim(), attachmentUrl);
       if (!result.ok) {
         toast({ title: "Error", description: result.error, variant: "error" });
         return;
       }
       toast({ title: "E-Way Bill Generated", description: "E-Way bill number has been saved.", variant: "success" });
       setEwayBillInput("");
-      setEwayDocketInput("");
       setEwayFile(null);
       focusSavedRow(router, order.id);
     } catch (err: any) {
@@ -527,16 +515,6 @@ export function FinanceOrderRow({ order, canManage, elementId, financeSubTab = "
                 <div className="rounded-lg border border-yellow-200 bg-yellow-50 p-4">
                   <p className="text-xs font-semibold text-yellow-800 mb-2">E-Way Bill Requested</p>
                   <p className="text-xs text-yellow-700 mb-3">Logistics has requested an E-Way bill for this order. Enter the E-Way bill number to complete the request.</p>
-                  {order.dockets.length === 0 && (
-                    <div className="mb-3 rounded border border-amber-300 bg-amber-100 p-2">
-                      <label className="block text-xs font-medium text-amber-900 mb-1">
-                        Docket number is missing on this order. Enter it to continue.
-                      </label>
-                      <input value={ewayDocketInput} onChange={e => setEwayDocketInput(e.target.value)}
-                        className="w-full rounded border border-amber-300 px-2.5 py-1.5 text-sm bg-background focus:outline-none focus:border-amber-500"
-                        placeholder="Enter Docket Number" />
-                    </div>
-                  )}
                   <div className="flex items-center gap-3">
                     <input value={ewayBillInput} onChange={e => setEwayBillInput(e.target.value)}
                       className="rounded border px-2.5 py-1.5 text-sm bg-background w-60 focus:outline-none focus:border-primary"

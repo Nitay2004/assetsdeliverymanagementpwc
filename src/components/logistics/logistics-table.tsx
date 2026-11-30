@@ -114,9 +114,9 @@ const STATUS_FLOW: Record<string, { next: string; label: string } | null> = {
 
 function getFlowEntry(order: OrderData) {
   if (order.status === "DOCKET_ASSIGNED") {
-    const hasDocket = order.dockets.some(d => Boolean(d.docketNumber?.trim()));
-    if (!hasDocket) return null; // the Add Docket button handles this state
-    return { next: "EWAY_BILL_REQUESTED", label: "Request E-Way Bill" };
+    return order.dcNumber
+      ? { next: "EWAY_BILL_REQUESTED", label: "Request E-Way Bill" }
+      : { next: "DC_REQUESTED", label: "Request DC" };
   }
   return STATUS_FLOW[order.status] ?? null;
 }
@@ -196,11 +196,7 @@ export function LogisticsTable({ orders, canManage, warehouses, selectedId, colu
 
     setSaving(true);
     try {
-      const result = await advanceOrderStatus(orderId, targetStatus);
-      if (!result.ok) {
-        toast({ title: "Error", description: result.error, variant: "error" });
-        return;
-      }
+      await advanceOrderStatus(orderId, targetStatus);
       toast({ title: "Updated", description: `Order moved to ${STATUS_LABELS[targetStatus]?.label ?? targetStatus}.`, variant: "success" });
       focusSavedRow(router, orderId);
     } catch (err: any) {
@@ -429,9 +425,7 @@ export function LogisticsTable({ orders, canManage, warehouses, selectedId, colu
               const dc = getDcForOrder(order);
               const isFormOpen = docketForm?.orderId === order.id;
               const colSpan = canManage ? 10 : 9;
-              const showAddDocket =
-                order.status === "DOCKET_REQUESTED" ||
-                (order.status === "DOCKET_ASSIGNED" && order.dockets.length === 0);
+              const showAddDocket = order.status === "DOCKET_REQUESTED";
 
               return (
                 <Fragment key={order.id}>

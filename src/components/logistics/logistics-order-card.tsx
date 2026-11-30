@@ -58,10 +58,6 @@ export function LogisticsOrderCard({ order, canManage }: { order: OrderData; can
 
   async function handleAdvance() {
     if (!nextStatus) return;
-    if (nextStatus === "EWAY_BILL_REQUESTED" && !order.dockets.some(d => d.docketNumber?.trim())) {
-      toast({ title: "Error", description: "Add a docket before requesting an E-Way Bill.", variant: "error" });
-      return;
-    }
     const ok = await showAlert({
       title: `Advance to ${STATUS_LABELS[nextStatus]?.label ?? nextStatus}?`,
       description: `Move this order to the next logistics stage.`,
@@ -72,11 +68,7 @@ export function LogisticsOrderCard({ order, canManage }: { order: OrderData; can
 
     setSaving(true);
     try {
-      const result = await advanceOrderStatus(order.id, nextStatus);
-      if (!result.ok) {
-        toast({ title: "Error", description: result.error, variant: "error" });
-        return;
-      }
+      await advanceOrderStatus(order.id, nextStatus);
       toast({ title: "Advanced", description: `Order moved to ${STATUS_LABELS[nextStatus]?.label ?? nextStatus}.`, variant: "success" });
       focusSavedRow(router, order.id);
     } catch (err: any) {

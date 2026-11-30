@@ -9,13 +9,6 @@ import { isValidOrderStatus, orderTransitionError, DOCKET_EDITABLE_STATUSES } fr
 import { validateEwayBillNumber } from "@/lib/eway-bill";
 import { materializeDeliveredInventoryOrders } from "@/lib/inventory-order-materialize";
 import { syncOrderDocumentsToInventory } from "@/lib/document-sync";
-import {
-  ActionFailure,
-  actionFailure,
-  actionSuccess,
-  failWith,
-  type ActionResult,
-} from "@/lib/action-result";
 
 export async function markAsRto(
   orderId: string,
@@ -224,81 +217,60 @@ export async function deleteDocket(id: string) {
   revalidatePath("/dashboard");
 }
 
-export async function advanceOrderStatus(orderId: string, status: string): Promise<ActionResult> {
-  try {
-    const user = await getSession();
-    requirePermission(user, "logistics", "canEdit");
+export async function advanceOrderStatus(orderId: string, status: string) {
+  const user = await getSession();
+  requirePermission(user, "logistics", "canEdit");
 
-    if (!isValidOrderStatus(status)) {
-      return actionFailure(`Unknown order status "${status}".`);
-    }
-
-    await prisma.$transaction(async (tx) => {
-      // Re-read inside the transaction and guard the update on the current status
-      // so two concurrent advances cannot both succeed (last-write-wins).
-      const order = await tx.order.findUnique({
-        where: { id: orderId },
-        select: { id: true, status: true },
-      });
-      if (!order) failWith("Order not found.");
-
-      const transitionError = orderTransitionError(order.status, status);
-      if (transitionError) failWith(transitionError);
-
-      // Finance cannot attach an e-way bill to an order with no docket row.
-      // Refuse to create that half-finished state in the first place.
-      if (status === "EWAY_BILL_REQUESTED" || status === "RTO_EWAY_BILL_REQUESTED") {
-        const docket = await tx.docket.findFirst({
-          where: { orderId },
-          select: { id: true },
-        });
-        if (!docket) failWith("Add a docket before requesting an E-Way Bill.");
-      }
-
-      // A consignment above ₹50,000 must carry an e-way bill before it can be
-      // dispatched.
-      if (status === "DISPATCHED") {
-        const dc = await tx.deliveryChallan.findFirst({
-          where: { orderId },
-          orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-          select: { taxableValue: true, totalTaxAmount: true },
-        });
-        const docket = await tx.docket.findFirst({
-          where: { orderId },
-          orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-          select: { ewayBillNumber: true },
-        });
-        const consignmentValue =
-          (dc?.taxableValue ? Number(dc.taxableValue) : 0) +
-          (dc?.totalTaxAmount ? Number(dc.totalTaxAmount) : 0);
-        if (consignmentValue > 50000 && !docket?.ewayBillNumber) {
-          failWith("E-Way Bill is required for consignments above ₹50,000 before dispatch.");
-        }
-      }
-
-      const updated = await tx.order.updateMany({
-        where: { id: orderId, status: order.status },
-        data: { status: status as any },
-      });
-      if (updated.count === 0) {
-        failWith("Order status changed by another user. Please refresh and try again.");
-      }
-    });
-
-    await syncOrderTrackingStatus(orderId, status);
-
-    revalidatePath("/dashboard/logistics");
-    revalidatePath("/dashboard");
-    return actionSuccess();
-  } catch (error) {
-    if (error instanceof ActionFailure) return actionFailure(error.message);
-    const message = error instanceof Error ? error.message : "";
-    if (message === "Unauthorized" || message === "Permission denied") {
-      return actionFailure(message);
-    }
-    console.error("[advanceOrderStatus] failed", { orderId, status, error });
-    return actionFailure("Could not advance order status. Check the server log for details.");
+  if (!isValidOrderStatus(status)) {
+    throw new Error(`Unknown order status "${status}".`);
   }
+
+  await prisma.$transaction(async (tx) => {
+    // Re-read inside the transaction and guard the update on the current status
+    // so two concurrent advances cannot both succeed (last-write-wins).
+    const order = await tx.order.findUnique({
+      where: { id: orderId },
+      select: { id: true, status: true },
+    });
+    if (!order) throw new Error("Order not found.");
+
+    const transitionError = orderTransitionError(order.status, status);
+    if (transitionError) throw new Error(transitionError);
+
+    // A consignment above ₹50,000 must carry an e-way bill before it can be
+    // dispatched.
+    if (status === "DISPATCHED") {
+      const dc = await tx.deliveryChallan.findFirst({
+        where: { orderId },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        select: { taxableValue: true, totalTaxAmount: true },
+      });
+      const docket = await tx.docket.findFirst({
+        where: { orderId },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        select: { ewayBillNumber: true },
+      });
+      const consignmentValue =
+        (dc?.taxableValue ? Number(dc.taxableValue) : 0) +
+        (dc?.totalTaxAmount ? Number(dc.totalTaxAmount) : 0);
+      if (consignmentValue > 50000 && !docket?.ewayBillNumber) {
+        throw new Error("E-Way Bill is required for consignments above ₹50,000 before dispatch.");
+      }
+    }
+
+    const updated = await tx.order.updateMany({
+      where: { id: orderId, status: order.status },
+      data: { status: status as any },
+    });
+    if (updated.count === 0) {
+      throw new Error("Order status changed by another user. Please refresh and try again.");
+    }
+  });
+
+  await syncOrderTrackingStatus(orderId, status);
+
+  revalidatePath("/dashboard/logistics");
+  revalidatePath("/dashboard");
 }
 
 // ─── Delivery Partner / Courier dropdown (category "courierName") ───
