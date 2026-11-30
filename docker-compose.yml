@@ -24,7 +24,8 @@ services:
       migrate:
         condition: service_completed_successfully
     ports:
-      # Host port is per-environment: staging keeps 8001, production uses 3001.
+      # Host port is per-environment: staging keeps 8001 (plain HTTP), production
+      # publishes the app on 3002 while Nginx terminates TLS on host port 3001.
       # Set APP_PORT in the .env next to this file.
       - "${APP_PORT:-8001}:3000"
     environment:
