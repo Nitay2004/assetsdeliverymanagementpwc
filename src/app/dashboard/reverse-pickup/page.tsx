@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { toIsoOrNull } from "@/lib/date-only";
 import { getSession } from "@/lib/auth";
 import { Plus, ArrowLeftRight, Truck, ClipboardCheck, Warehouse, ShieldCheck, FileText, CheckCircle, Clock, Upload } from "lucide-react";
 import Link from "next/link";
@@ -359,18 +360,18 @@ export default async function ReversePickupPage({
     ...r,
     dcId: r.deliveryChallans[0]?.id ?? null,
     deliveryChallans: undefined,
-    createdAt: r.createdAt.toISOString(),
-    updatedAt: r.updatedAt.toISOString(),
-    pickupDate: r.pickupDate?.toISOString() ?? null,
-    inspectionDate: r.inspectionDate?.toISOString() ?? null,
-    receivedDate: r.receivedDate?.toISOString() ?? null,
-    qcDate: r.qcDate?.toISOString() ?? null,
-    blancoCertificateDate: r.blancoCertificateDate?.toISOString() ?? null,
-    requestDateHp: r.requestDateHp?.toISOString() ?? null,
-    actualDeliveryPodDate: r.actualDeliveryPodDate?.toISOString() ?? null,
-    slaStartDate: r.slaStartDate?.toISOString() ?? null,
-    expectedPickupDate: r.expectedPickupDate?.toISOString() ?? null,
-    laptopAcceptanceDate: r.laptopAcceptanceDate?.toISOString() ?? null,
+    createdAt: toIsoOrNull(r.createdAt) ?? "",
+    updatedAt: toIsoOrNull(r.updatedAt) ?? "",
+    pickupDate: toIsoOrNull(r.pickupDate),
+    inspectionDate: toIsoOrNull(r.inspectionDate),
+    receivedDate: toIsoOrNull(r.receivedDate),
+    qcDate: toIsoOrNull(r.qcDate),
+    blancoCertificateDate: toIsoOrNull(r.blancoCertificateDate),
+    requestDateHp: toIsoOrNull(r.requestDateHp),
+    actualDeliveryPodDate: toIsoOrNull(r.actualDeliveryPodDate),
+    slaStartDate: toIsoOrNull(r.slaStartDate),
+    expectedPickupDate: toIsoOrNull(r.expectedPickupDate),
+    laptopAcceptanceDate: toIsoOrNull(r.laptopAcceptanceDate),
   }));
 
   return (

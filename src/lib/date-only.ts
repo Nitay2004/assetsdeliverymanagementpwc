@@ -35,3 +35,14 @@ export function todayDateOnlyUtc(): Date {
   const now = new Date();
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 }
+
+/**
+ * Safely serialize a Date-ish value to ISO string for client props.
+ * Returns null for null/undefined/invalid dates instead of throwing
+ * "RangeError: Invalid time value".
+ */
+export function toIsoOrNull(value: Date | string | number | null | undefined): string | null {
+  if (value == null) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}

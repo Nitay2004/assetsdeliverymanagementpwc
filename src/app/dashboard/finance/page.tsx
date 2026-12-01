@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { toIsoOrNull } from "@/lib/date-only";
 import { getSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { FileText } from "lucide-react";
@@ -123,7 +124,7 @@ export default async function FinancePage(props: { searchParams: Promise<Record<
     ...o,
     deliveryChallans: o.deliveryChallans.map(dc => ({
       ...dc,
-      dcDate: dc.dcDate.toISOString(),
+      dcDate: toIsoOrNull(dc.dcDate) ?? "",
       taxableValue: dc.taxableValue ? Number(dc.taxableValue) : null,
       igst: dc.igst ? Number(dc.igst) : null,
       cgst: dc.cgst ? Number(dc.cgst) : null,

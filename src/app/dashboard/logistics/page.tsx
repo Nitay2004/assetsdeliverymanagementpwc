@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { toIsoOrNull } from "@/lib/date-only";
 import { getSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { Package, Truck, ClipboardList, FileText, Hash, Laptop } from "lucide-react";
@@ -249,23 +250,23 @@ export default async function LogisticsPage(props: { searchParams: Promise<Recor
   // one place instead of drifting between near-identical maps.
   const serializedRp = rpRequests.map((r) => ({
     ...r,
-    requestDateHp: r.requestDateHp ? r.requestDateHp.toISOString() : null,
-    lastWorkingDay: r.lastWorkingDay ? r.lastWorkingDay.toISOString() : null,
-    inspectionDate: r.inspectionDate ? r.inspectionDate.toISOString() : null,
-    pickupDate: r.pickupDate ? r.pickupDate.toISOString() : null,
-    receivedDate: r.receivedDate ? r.receivedDate.toISOString() : null,
-    qcDate: r.qcDate ? r.qcDate.toISOString() : null,
-    blanccoDate: r.blanccoDate ? r.blanccoDate.toISOString() : null,
-    blancoCertificateDate: r.blancoCertificateDate ? r.blancoCertificateDate.toISOString() : null,
-    eta: r.eta ? r.eta.toISOString() : null,
-    futureDatePickup: r.futureDatePickup ? r.futureDatePickup.toISOString() : null,
-    slaStartDate: r.slaStartDate ? r.slaStartDate.toISOString() : null,
-    expectedPickupDate: r.expectedPickupDate ? r.expectedPickupDate.toISOString() : null,
-    actualDeliveryPodDate: r.actualDeliveryPodDate ? r.actualDeliveryPodDate.toISOString() : null,
-    laptopAcceptanceDate: r.laptopAcceptanceDate ? r.laptopAcceptanceDate.toISOString() : null,
-    etaForUnitReceived: r.etaForUnitReceived ? r.etaForUnitReceived.toISOString() : null,
-    createdAt: r.createdAt.toISOString(),
-    updatedAt: r.updatedAt.toISOString(),
+    requestDateHp: toIsoOrNull(r.requestDateHp),
+    lastWorkingDay: toIsoOrNull(r.lastWorkingDay),
+    inspectionDate: toIsoOrNull(r.inspectionDate),
+    pickupDate: toIsoOrNull(r.pickupDate),
+    receivedDate: toIsoOrNull(r.receivedDate),
+    qcDate: toIsoOrNull(r.qcDate),
+    blanccoDate: toIsoOrNull(r.blanccoDate),
+    blancoCertificateDate: toIsoOrNull(r.blancoCertificateDate),
+    eta: toIsoOrNull(r.eta),
+    futureDatePickup: toIsoOrNull(r.futureDatePickup),
+    slaStartDate: toIsoOrNull(r.slaStartDate),
+    expectedPickupDate: toIsoOrNull(r.expectedPickupDate),
+    actualDeliveryPodDate: toIsoOrNull(r.actualDeliveryPodDate),
+    laptopAcceptanceDate: toIsoOrNull(r.laptopAcceptanceDate),
+    etaForUnitReceived: toIsoOrNull(r.etaForUnitReceived),
+    createdAt: toIsoOrNull(r.createdAt) ?? "",
+    updatedAt: toIsoOrNull(r.updatedAt) ?? "",
   }));
 
   const totalPages = Math.max(1, Math.ceil(totalCount / limit));
