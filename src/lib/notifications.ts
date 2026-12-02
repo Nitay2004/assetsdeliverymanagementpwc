@@ -41,7 +41,8 @@ export interface NotificationFeed {
 const FEED_LIMIT = 20;
 
 /**
- * Fans a notification out to every active user holding one of `roles`.
+ * Fans a notification out to every active user holding one of `roles`, plus all
+ * active admins.
  *
  * Deliberately best-effort: a notification is a side effect of the business
  * action, never part of its transaction. If this throws, the caller's action
@@ -52,8 +53,12 @@ export async function notifyRoles(
   payload: NotificationPayload
 ): Promise<void> {
   try {
+    // Admins oversee every module, so they get the same event feed. The Set
+    // keeps a caller that already listed ADMIN from fanning out twice.
+    const recipients = Array.from(new Set<UserRole>([...roles, "ADMIN"]));
+
     const users = await prisma.user.findMany({
-      where: { role: { in: roles }, isActive: true },
+      where: { role: { in: recipients }, isActive: true },
       select: { id: true },
     });
     if (users.length === 0) return;
