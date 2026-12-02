@@ -14,26 +14,41 @@ export async function getNotifications(): Promise<NotificationFeed> {
   const user = await getSession();
   if (!user) return { items: [], unreadCount: 0 };
 
-  return getNotificationFeed(user.id);
+  try {
+    return await getNotificationFeed(user.id);
+  } catch (error) {
+    // A missing table during a rollout, or a transient DB error, should leave
+    // the bell empty instead of failing the poll request.
+    console.error("[notifications] feed failed", { error });
+    return { items: [], unreadCount: 0 };
+  }
 }
 
 export async function markNotificationRead(id: string): Promise<void> {
   const user = await getSession();
   if (!user) return;
 
-  // Scoped by userId so a forged id cannot mark another user's row read.
-  await prisma.notification.updateMany({
-    where: { id, userId: user.id, readAt: null },
-    data: { readAt: new Date() },
-  });
+  try {
+    // Scoped by userId so a forged id cannot mark another user's row read.
+    await prisma.notification.updateMany({
+      where: { id, userId: user.id, readAt: null },
+      data: { readAt: new Date() },
+    });
+  } catch (error) {
+    console.error("[notifications] mark read failed", { error });
+  }
 }
 
 export async function markAllNotificationsRead(): Promise<void> {
   const user = await getSession();
   if (!user) return;
 
-  await prisma.notification.updateMany({
-    where: { userId: user.id, readAt: null },
-    data: { readAt: new Date() },
-  });
+  try {
+    await prisma.notification.updateMany({
+      where: { userId: user.id, readAt: null },
+      data: { readAt: new Date() },
+    });
+  } catch (error) {
+    console.error("[notifications] mark all read failed", { error });
+  }
 }
