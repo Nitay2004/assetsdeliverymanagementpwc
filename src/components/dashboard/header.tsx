@@ -5,6 +5,8 @@ import { UserAvatar } from "./user-avatar";
 import { AddButton } from "./add-button";
 import { GlobalSearch } from "./global-search";
 import { ScrambleText } from "./scramble-text";
+import { NotificationBell } from "./notification-bell";
+import { getNotificationFeed } from "@/lib/notifications";
 
 export async function Header() {
   const user = await getSession();
@@ -12,6 +14,13 @@ export async function Header() {
   if (!user) {
     redirect("/api/auth/clear-session");
   }
+
+  const notificationFeed = await getNotificationFeed(user.id).catch((error) => {
+    // The bell must never take the dashboard down if the table is unavailable
+    // during a rollout window; render an empty feed instead.
+    console.error("[header] notification feed failed", { error });
+    return { items: [], unreadCount: 0 };
+  });
 
   return (
     <header className="h-14 sm:h-16 glass flex items-center justify-between px-3 sm:px-6 shadow-sm border-b-0 gap-2 sm:gap-4">
@@ -25,6 +34,7 @@ export async function Header() {
 
       <div className="flex items-center gap-3 shrink-0">
         {user.role === "ADMIN" && <AddButton />}
+        <NotificationBell initialFeed={notificationFeed} />
         <UserAvatar
           user={{ email: user.email, role: user.role, name: user.name }}
           logoutAction={logoutAction}

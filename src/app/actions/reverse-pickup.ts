@@ -16,6 +16,7 @@ import { validateEwayBillNumber } from "@/lib/eway-bill";
 import { actionFailure, actionSuccess, type ActionResult } from "@/lib/action-result";
 import { formatTime24 } from "@/lib/time-format";
 import { canCancelReversePickupShipment, canEditReversePickupAddress } from "@/lib/reverse-pickup-status";
+import { notifyRoles } from "@/lib/notifications";
 
 function parseDate(value: string | null): Date | null {
   if (!value) return null;
@@ -410,8 +411,9 @@ export async function createReversePickupRequest(formData: FormData) {
 
   // Request numbers are reserved atomically in the DB, so two engineers
   // submitting at the same moment always get different values.
-  await prisma.reversePickupRequest.create({
+  const createdRequest = await prisma.reversePickupRequest.create({
     data: { ...data, requestNumber: await nextReversePickupRequestNumber() },
+    select: { id: true, requestNumber: true },
   });
 
   // The day a reverse pickup request is raised is shown on the Inventory table
@@ -420,6 +422,14 @@ export async function createReversePickupRequest(formData: FormData) {
   await prisma.inventoryItem.updateMany({
     where: { serialNumber: { in: serialsToValidate } },
     data: { returnPickupDate: new Date() },
+  });
+
+  await notifyRoles(["LOGISTICS"], {
+    type: "REVERSE_PICKUP_CREATED",
+    title: "Reverse pickup raised",
+    body: `${createdRequest.requestNumber} (${serialNumber}) is waiting for partner assignment.`,
+    href: "/dashboard/logistics",
+    dedupeKey: `rp-created:${createdRequest.id}`,
   });
 
   revalidatePath("/dashboard/reverse-pickup");
@@ -527,13 +537,22 @@ export async function assignPartner(formData: FormData) {
 
   await requireReversePickupStatus(id, ["REQUESTED"], "Assigning a partner");
 
-  await prisma.reversePickupRequest.update({
+  const updated = await prisma.reversePickupRequest.update({
     where: { id },
     data: {
       status: "PARTNER_ASSIGNED",
       partnerName,
       partnerReference: partnerReference || null,
     },
+    select: { requestNumber: true },
+  });
+
+  await notifyRoles(["REVERSE_PICKUP"], {
+    type: "REVERSE_PICKUP_PARTNER_ASSIGNED",
+    title: "Pickup partner assigned",
+    body: `${partnerName} assigned to ${updated.requestNumber}.`,
+    href: "/dashboard/reverse-pickup",
+    dedupeKey: `rp-partner:${id}`,
   });
 
   revalidatePath("/dashboard/logistics");
@@ -570,9 +589,18 @@ export async function requestEwayBill(formData: FormData) {
 
   await requireReversePickupStatus(id, ["DC_GENERATED"], "Requesting an e-way bill");
 
-  await prisma.reversePickupRequest.update({
+  const updated = await prisma.reversePickupRequest.update({
     where: { id },
     data: { status: "EWAY_BILL_REQUESTED" },
+    select: { requestNumber: true },
+  });
+
+  await notifyRoles(["FINANCE"], {
+    type: "EWAY_BILL_REQUESTED",
+    title: "Reverse pickup E-Way Bill requested",
+    body: `${updated.requestNumber} is waiting on Finance to generate the E-Way Bill.`,
+    href: "/dashboard/finance",
+    dedupeKey: `rp-eway-requested:${id}`,
   });
 
   revalidatePath("/dashboard/logistics");
@@ -617,7 +645,7 @@ export async function markAsPickedUp(formData: FormData) {
 
   const existing = await prisma.reversePickupRequest.findUnique({
     where: { id },
-    select: { docketNumber: true },
+    select: { docketNumber: true, requestNumber: true },
   });
 
   // The pickup date is what the SLA verdict is measured against, so the whole
@@ -633,6 +661,16 @@ export async function markAsPickedUp(formData: FormData) {
       docketNumber: docketNumber || existing?.docketNumber || null,
       ...sla,
     },
+  });
+
+  await notifyRoles(["REVERSE_PICKUP"], {
+    type: "REVERSE_PICKUP_PICKED_UP",
+    title: "Reverse pickup picked up",
+    body: `${existing?.requestNumber ?? "Request"} was picked up${
+      pickupDate ? ` on ${pickupDate.toISOString().slice(0, 10)}` : ""
+    }.`,
+    href: "/dashboard/reverse-pickup",
+    dedupeKey: `rp-picked-up:${id}`,
   });
 
   revalidatePath("/dashboard/reverse-pickup");
@@ -1267,7 +1305,7 @@ export async function generateReversePickupEwayBill(formData: FormData): Promise
     // The bill is generated only after Finance has been asked for it.
     const request = await prisma.reversePickupRequest.findUnique({
       where: { id },
-      select: { status: true },
+      select: { status: true, requestNumber: true },
     });
     if (!request) return actionFailure("Reverse pickup request not found.");
     if (request.status !== "EWAY_BILL_REQUESTED") {
@@ -1283,6 +1321,14 @@ export async function generateReversePickupEwayBill(formData: FormData): Promise
     if (claimed.count === 0) {
       return actionFailure("Request status changed by another user. Please refresh and try again.");
     }
+
+    await notifyRoles(["LOGISTICS", "REVERSE_PICKUP"], {
+      type: "EWAY_BILL_GENERATED",
+      title: "Reverse pickup E-Way Bill generated",
+      body: `${request.requestNumber} is ready for docket assignment.`,
+      href: "/dashboard/logistics",
+      dedupeKey: `rp-eway-generated:${id}:${eWayBillNo}`,
+    });
 
     revalidatePath("/dashboard/finance");
     revalidatePath("/dashboard/reverse-pickup");

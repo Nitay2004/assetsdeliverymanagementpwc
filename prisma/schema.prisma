@@ -104,8 +104,31 @@ model User {
 
   sessions       Session[]
   recoveryCodes  TwoFactorRecoveryCode[]
+  notifications  Notification[]
 
   @@map("users")
+}
+
+// In-app notification feed (Phase 1): one row per recipient so read/unread is a
+// per-user fact. A dedupe_key makes the write idempotent when an action is
+// retried or replayed, without blocking rows that intentionally have no key.
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  type      String
+  title     String
+  body      String?
+  href      String?
+  dedupeKey String?   @map("dedupe_key")
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+  @@map("notifications")
 }
 
 model TwoFactorRecoveryCode {

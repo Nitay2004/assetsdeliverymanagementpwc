@@ -8,6 +8,7 @@ import { syncOrderTrackingStatus } from "@/lib/order-sync";
 import { syncOrderDocumentsToInventory } from "@/lib/document-sync";
 import { orderTransitionError } from "@/lib/order-status";
 import { validateEwayBillNumber } from "@/lib/eway-bill";
+import { notifyRoles } from "@/lib/notifications";
 import {
   ActionFailure,
   actionFailure,
@@ -145,6 +146,16 @@ export async function generateEwayBill(
     });
 
     await syncOrderTrackingStatus(orderId, targetStatus);
+
+    await notifyRoles(["LOGISTICS"], {
+      type: "EWAY_BILL_GENERATED",
+      title: isRto ? "RTO E-Way Bill generated" : "E-Way Bill generated",
+      body: `${trimmedNumber} is ready for ${
+        order.deliveryLocation ? `${order.deliveryLocation} ` : ""
+      }dispatch.`,
+      href: "/dashboard/logistics",
+      dedupeKey: `eway-generated:${orderId}:${trimmedNumber}`,
+    });
 
     revalidatePath("/dashboard/finance");
     revalidatePath("/dashboard/logistics");

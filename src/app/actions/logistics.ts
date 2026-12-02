@@ -9,6 +9,7 @@ import { isValidOrderStatus, orderTransitionError, DOCKET_EDITABLE_STATUSES } fr
 import { validateEwayBillNumber } from "@/lib/eway-bill";
 import { materializeDeliveredInventoryOrders } from "@/lib/inventory-order-materialize";
 import { syncOrderDocumentsToInventory } from "@/lib/document-sync";
+import { notifyRoles } from "@/lib/notifications";
 import {
   ActionFailure,
   actionFailure,
@@ -70,6 +71,14 @@ export async function markAsRto(
   await syncOrderTrackingStatus(orderId, "RTO");
   await syncOrderDocumentsToInventory(orderId);
 
+  await notifyRoles(["FINANCE", "WAREHOUSE"], {
+    type: "ORDER_RTO",
+    title: "Order marked RTO",
+    body: `RTO docket ${rtoDocketNumber} created. Warehouse inward is pending.`,
+    href: "/dashboard/logistics",
+    dedupeKey: `order-rto:${orderId}`,
+  });
+
   revalidatePath("/dashboard/logistics");
   revalidatePath("/dashboard/finance");
   revalidatePath("/dashboard/inventory");
@@ -118,6 +127,20 @@ export async function addDocket(formData: FormData) {
       },
     });
     await syncOrderDocumentsToInventory(orderId, tx);
+  });
+
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: { clientName: true, deliveryLocation: true },
+  });
+  await notifyRoles(["FINANCE"], {
+    type: "DOCKET_ASSIGNED",
+    title: "Docket assigned — E-Way Bill needed",
+    body: `${docketNumber} added for ${order?.clientName ?? "an order"}${
+      order?.deliveryLocation ? ` (${order.deliveryLocation})` : ""
+    }.`,
+    href: "/dashboard/finance",
+    dedupeKey: `docket-assigned:${orderId}:${docketNumber}`,
   });
 
   revalidatePath("/dashboard/logistics");
@@ -278,7 +301,7 @@ export async function advanceOrderStatus(orderId: string, status: string): Promi
 
       const updated = await tx.order.updateMany({
         where: { id: orderId, status: order.status },
-        data: { status: status as any },
+        data: { status },
       });
       if (updated.count === 0) {
         failWith("Order status changed by another user. Please refresh and try again.");
@@ -286,6 +309,27 @@ export async function advanceOrderStatus(orderId: string, status: string): Promi
     });
 
     await syncOrderTrackingStatus(orderId, status);
+
+    if (status === "EWAY_BILL_REQUESTED" || status === "RTO_EWAY_BILL_REQUESTED") {
+      await notifyRoles(["FINANCE"], {
+        type: "EWAY_BILL_REQUESTED",
+        title:
+          status === "RTO_EWAY_BILL_REQUESTED"
+            ? "RTO E-Way Bill requested"
+            : "E-Way Bill requested",
+        body: "Logistics is waiting on Finance to generate the E-Way Bill.",
+        href: "/dashboard/finance",
+        dedupeKey: `eway-requested:${orderId}:${status}`,
+      });
+    } else if (status === "DISPATCHED") {
+      await notifyRoles(["FINANCE"], {
+        type: "ORDER_DISPATCHED",
+        title: "Order dispatched",
+        body: "A dispatched order is ready for invoicing.",
+        href: "/dashboard/finance",
+        dedupeKey: `order-dispatched:${orderId}`,
+      });
+    }
 
     revalidatePath("/dashboard/logistics");
     revalidatePath("/dashboard");
