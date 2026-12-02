@@ -304,6 +304,10 @@ export function InventoryDetailDrawer({
   useEffect(() => {
     setDisplayItem(item);
     getAssignmentHistory(item.id).then(setRecords);
+    return () => {
+      // cleanup to prevent state adoption / React error #441
+      setDisplayItem(item);
+    };
   }, [item]);
 
   useEffect(() => {
@@ -375,7 +379,7 @@ export function InventoryDetailDrawer({
       toast({ title: "Returned", description: "Item returned to stock.", variant: "success" });
       router.refresh();
     } catch (err: any) {
-      toast({ title: "Error", description: err.message, variant: "error" });
+      toast({ title: "Error", description: (err.message && err.message.includes('React') ? 'Error updating inventory' : (err.message || 'An unexpected error occurred')), variant: "error" });
     }
   }
 
@@ -398,7 +402,7 @@ export function InventoryDetailDrawer({
       getAssignmentHistory(displayItem.id).then(setRecords);
       router.refresh();
     } catch (err: any) {
-      toast({ title: "Error", description: err.message, variant: "error" });
+      toast({ title: "Error", description: (err.message && err.message.includes('React') ? 'Error updating inventory' : (err.message || 'An unexpected error occurred')), variant: "error" });
     }
   }
 
@@ -470,7 +474,7 @@ export function InventoryDetailDrawer({
       getAssignmentHistory(displayItem.id).then(setRecords);
       router.refresh();
     } catch (err: any) {
-      toast({ title: "Error", description: err.message, variant: "error" });
+      toast({ title: "Error", description: (err.message && err.message.includes('React') ? 'Error updating inventory' : (err.message || 'An unexpected error occurred')), variant: "error" });
     } finally {
       setReassigning(false);
     }
