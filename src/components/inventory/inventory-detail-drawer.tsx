@@ -359,6 +359,7 @@ export function InventoryDetailDrawer({
   }
 
   async function handleReturnToStock() {
+    if (!displayItem) return;
     const ok = await showAlert({
       title: "Return to stock?",
       description: `Mark ${displayItem.serialNumber} as returned to the warehouse. All assignment history is preserved.`,
@@ -379,6 +380,7 @@ export function InventoryDetailDrawer({
   }
 
   async function handleCancelAssignment() {
+    if (!displayItem) return;
     const ok = await showAlert({
       title: "Cancel assignment?",
       description: `Cancel ${displayItem.employeeName}'s assignment for ${displayItem.serialNumber}. The item will be marked as returned to the warehouse and the linked order will be cancelled. The assignment is saved to history as "Shipment Cancelled".`,
@@ -474,7 +476,7 @@ export function InventoryDetailDrawer({
     }
   }
 
-  const deliveredToUser = isCurrentlyDeliveredToUser(displayItem);
+  const deliveredToUser = displayItem && isCurrentlyDeliveredToUser(displayItem);
   const currentName = displayItem.employeeName;
   const currentRecord =
     records !== null && currentName && records[0]?.employeeName === currentName ? records[0] : null;
@@ -570,10 +572,10 @@ export function InventoryDetailDrawer({
             )}
           </div>
 
-          {deliveredToUser && (
+          {deliveredToUser && displayItem && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
               <p className="font-semibold">Reverse pickup required</p>
-              <p className="mt-1">{reversePickupRequiredMessage(displayItem.serialNumber, displayItem.employeeName)}</p>
+              <p className="mt-1">{reversePickupRequiredMessage(displayItem?.serialNumber, displayItem?.employeeName)}</p>
               <Link href="/dashboard/reverse-pickup" className="mt-2 inline-block font-semibold underline underline-offset-2">
                 Open Reverse Pickup
               </Link>
