@@ -71,6 +71,9 @@ interface AssignedItem {
   docketNumber: string | null;
   trackingStatus: string | null;
   trackingSubStatus: string | null;
+  latestTrackingStatus?: string | null;
+  latestDeliveryDate?: string | null;
+  latestOrderStatus?: string | null;
   pickupDate: string | null;
   alternatePhoneNumber: string | null;
   processStatus: string | null;

@@ -14,11 +14,49 @@ import { DEPLOYED_STATUSES, deployedStatus, isDeployedStatus } from "@/lib/inven
 import { canEditEntity } from "@/lib/entity-lock";
 import { formatTime24 } from "@/lib/time-format";
 import { ASSET_STATUS, TERMINAL_ORDER_STATUSES } from "@/lib/asset-status";
+import {
+  isCurrentlyDeliveredToUser,
+  reversePickupRequiredMessage,
+  type InventoryDeliveryState,
+} from "@/lib/inventory-delivery";
 
 function parseDate(value: string | null): Date | null {
   if (!value) return null;
   const d = new Date(value);
   return isNaN(d.getTime()) ? null : d;
+}
+
+// Latest Asset row = the item's current assignment. Historical orders remain
+// linked to the inventory item, so reading only the newest order is what tells
+// us whether the current assignment is delivered or still in transit.
+async function getLatestOrderStatuses(
+  db: Prisma.TransactionClient,
+  inventoryItemIds: string[],
+): Promise<Map<string, string>> {
+  if (inventoryItemIds.length === 0) return new Map();
+
+  const assets = await db.asset.findMany({
+    where: { inventoryItemId: { in: inventoryItemIds } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: {
+      inventoryItemId: true,
+      order: { select: { status: true } },
+    },
+  });
+
+  const latest = new Map<string, string>();
+  for (const asset of assets) {
+    if (!asset.inventoryItemId || latest.has(asset.inventoryItemId)) continue;
+    latest.set(asset.inventoryItemId, asset.order.status);
+  }
+  return latest;
+}
+
+function assertCanReturnWithoutReversePickup(
+  item: InventoryDeliveryState & { serialNumber: string; employeeName?: string | null },
+): void {
+  if (!isCurrentlyDeliveredToUser(item)) return;
+  throw new Error(reversePickupRequiredMessage(item.serialNumber, item.employeeName));
 }
 
 function parseIntValue(value: string | null): number | null {
@@ -172,6 +210,14 @@ export async function updateInventoryItem(id: string, formData: FormData) {
   const entityEditable = canEditEntity(user?.role, current?.entity);
   const newEmployeeName = (formData.get("employeeName") as string)?.trim() || null;
   const clearingUser = !!current?.employeeName && !newEmployeeName;
+
+  // Removing the user from a deployed, delivered asset is a warehouse return.
+  // It must go through Reverse Pickup so the pickup and warehouse receipt are
+  // recorded instead of being silently skipped by an edit.
+  if (current && clearingUser) {
+    const latestOrderStatus = (await getLatestOrderStatuses(prisma, [id])).get(id) ?? null;
+    assertCanReturnWithoutReversePickup({ ...current, latestOrderStatus });
+  }
 
   let effectiveStatus = current?.status;
   if (clearingUser && isDeployedStatus(effectiveStatus)) {
@@ -342,9 +388,13 @@ export async function returnItemToStock(id: string) {
   requirePermission(user, "inventory", "canEdit");
 
   const existing = await prisma.inventoryItem.findUnique({ where: { id } });
+  if (!existing) throw new Error("Item not found.");
+
+  const latestOrderStatus = (await getLatestOrderStatuses(prisma, [id])).get(id) ?? null;
+  assertCanReturnWithoutReversePickup({ ...existing, latestOrderStatus });
 
   // Save current assignment to history before clearing (skip if already recorded)
-  if (existing?.employeeName) {
+  if (existing.employeeName) {
     const alreadyRecorded = await prisma.assignmentRecord.findFirst({
       where: { inventoryItemId: id, employeeName: existing.employeeName },
     });
@@ -416,6 +466,9 @@ export async function cancelItemAssignment(id: string) {
   const existing = await prisma.inventoryItem.findUnique({ where: { id } });
   if (!existing) throw new Error("Item not found.");
   if (!isDeployedStatus(existing.status)) throw new Error("Only allocated items can be cancelled.");
+
+  const latestOrderStatus = (await getLatestOrderStatuses(prisma, [id])).get(id) ?? null;
+  assertCanReturnWithoutReversePickup({ ...existing, latestOrderStatus });
 
   await prisma.$transaction(async (tx) => {
     if (existing.employeeName) {
@@ -608,9 +661,19 @@ export async function deleteDropdownOption(id: string) {
 export async function getInventoryItem(id: string) {
   const user = await requireAuth();
   requirePermission(user, "inventory", "canView");
-  const item = await prisma.inventoryItem.findUnique({ where: { id } });
+  const item = await prisma.inventoryItem.findUnique({
+    where: { id },
+    include: {
+      assets: {
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 1,
+        select: { order: { select: { status: true } } },
+      },
+    },
+  });
   if (!item) return null;
-  return item;
+  const { assets, ...rest } = item;
+  return { ...rest, latestOrderStatus: assets[0]?.order.status ?? null };
 }
 
 export async function reassignItem(id: string, formData: FormData) {
@@ -877,6 +940,14 @@ export async function sendToWarehouse(inventoryItemIds: string[]) {
 
     if (items.length !== uniqueIds.length) {
       throw new Error("One or more selected items are no longer available.");
+    }
+
+    const latestOrderStatuses = await getLatestOrderStatuses(tx, items.map((item) => item.id));
+    for (const item of items) {
+      assertCanReturnWithoutReversePickup({
+        ...item,
+        latestOrderStatus: latestOrderStatuses.get(item.id) ?? null,
+      });
     }
 
     const alreadyInOrder = await tx.asset.findFirst({

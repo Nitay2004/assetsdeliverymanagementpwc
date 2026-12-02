@@ -14,6 +14,7 @@ import { calculateCutoff } from "@/lib/cutoff-utils";
 import { calculateZone, calculateTier, calculateTatDays, calculateExpectedDeliveryDate } from "@/lib/location-utils";
 import { calculateSlaStatus } from "@/lib/sla-utils";
 import { isDeployedStatus, inventoryStatusLabel, inventoryStatusStyle } from "@/lib/inventory-status";
+import { isCurrentlyDeliveredToUser, reversePickupRequiredMessage } from "@/lib/inventory-delivery";
 
 interface InventoryItem {
   id: string;
@@ -71,6 +72,9 @@ interface InventoryItem {
   docketNumber: string | null;
   trackingStatus: string | null;
   trackingSubStatus: string | null;
+  latestTrackingStatus?: string | null;
+  latestDeliveryDate?: string | null;
+  latestOrderStatus?: string | null;
   pickupDate: string | null;
   returnPickupDate?: string | null;
   assetReceivedDate?: string | null;
@@ -470,6 +474,7 @@ export function InventoryDetailDrawer({
     }
   }
 
+  const deliveredToUser = isCurrentlyDeliveredToUser(displayItem);
   const currentName = displayItem.employeeName;
   const currentRecord =
     records !== null && currentName && records[0]?.employeeName === currentName ? records[0] : null;
@@ -565,10 +570,20 @@ export function InventoryDetailDrawer({
             )}
           </div>
 
+          {deliveredToUser && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+              <p className="font-semibold">Reverse pickup required</p>
+              <p className="mt-1">{reversePickupRequiredMessage(displayItem.serialNumber, displayItem.employeeName)}</p>
+              <Link href="/dashboard/reverse-pickup" className="mt-2 inline-block font-semibold underline underline-offset-2">
+                Open Reverse Pickup
+              </Link>
+            </div>
+          )}
+
           {/* Actions */}
           {isAdmin && (
             <div className="space-y-3">
-              {isDeployedStatus(displayItem.status) && (
+              {!deliveredToUser && isDeployedStatus(displayItem.status) && (
                 <button
                   onClick={handleReturnToStock}
                   className="flex items-center gap-2 rounded-lg bg-amber-100 text-amber-800 px-3 py-2 text-sm font-medium hover:bg-amber-200 transition-colors w-full"
@@ -578,7 +593,7 @@ export function InventoryDetailDrawer({
                 </button>
               )}
 
-              {isDeployedStatus(displayItem.status) && displayItem.employeeName && (
+              {!deliveredToUser && isDeployedStatus(displayItem.status) && displayItem.employeeName && (
                 <button
                   onClick={handleCancelAssignment}
                   className="flex items-center gap-2 rounded-lg bg-red-100 text-red-800 px-3 py-2 text-sm font-medium hover:bg-red-200 transition-colors w-full"

@@ -59,6 +59,11 @@ export default async function InventoryPage(props: { searchParams: Promise<Recor
           orderBy: [{ assignedAt: "desc" }, { id: "desc" }],
           take: 1,
         },
+        assets: {
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: 1,
+          select: { order: { select: { status: true } } },
+        },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
     }),
@@ -113,15 +118,17 @@ export default async function InventoryPage(props: { searchParams: Promise<Recor
           currentPage={page}
           pageSize={pageSize}
           columnFilterValues={columnFilterValues}
-          items={inventoryItems.map(i => {
+          items={inventoryItems.map(({ assets, ...i }) => {
           const latest = i.assignmentRecords[0];
           return {
             ...i,
+            latestOrderStatus: assets[0]?.order.status ?? null,
             requestDate: safeISO(i.requestDate),
             slaStartDate: safeISO(i.slaStartDate),
             expectedDeliveryDate: safeISO(i.expectedDeliveryDate),
             deliveryTatDate: safeISO(i.deliveryTatDate),
             actualDeliveryDate: safeISO(i.actualDeliveryDate),
+            latestDeliveryDate: safeISO(i.latestDeliveryDate),
             laptopAcceptanceDate: safeISO(i.laptopAcceptanceDate),
             warrantyEndPeriod: safeISO(i.warrantyEndPeriod),
             deliveryDate: safeISO(i.deliveryDate),

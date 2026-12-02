@@ -11,11 +11,14 @@ import { SendToQcModal } from "./send-to-qc-modal";
 import { DataTableFilter, filterRows, UrlDataTableFilter } from "@/components/shared/data-table-filter";
 import { useColumnFilters, ColumnFilterHeader, type ColumnFilterConfig, type ColumnFilterValue } from "@/components/shared/column-filter";
 import { isDeployedStatus, inventoryStatusLabel, inventoryStatusStyle } from "@/lib/inventory-status";
+import { isCurrentlyDeliveredToUser } from "@/lib/inventory-delivery";
 
-// An asset can be sent to the warehouse when it is in stock (returned to the
-// warehouse) or already deployed (a redeployment / reassignment).
-const isSendable = (status: string) =>
-  status === "ASSET_RETURN_TO_WAREHOUSE" || isDeployedStatus(status);
+// An asset can enter the warehouse pipeline when it is in stock (returned to the
+// warehouse) or deployed but not yet delivered. A delivered asset must come back
+// through Reverse Pickup first, which records the pickup and warehouse receipt.
+const isSendable = (item: InventoryItem) =>
+  (item.status === "ASSET_RETURN_TO_WAREHOUSE" || isDeployedStatus(item.status)) &&
+  !isCurrentlyDeliveredToUser(item);
 
 const INVENTORY_COLUMNS: ColumnFilterConfig<InventoryItem>[] = [
   { key: "serialNumber", getValue: r => r.serialNumber },
@@ -89,6 +92,9 @@ interface InventoryItem {
   docketNumber: string | null;
   trackingStatus: string | null;
   trackingSubStatus: string | null;
+  latestTrackingStatus: string | null;
+  latestDeliveryDate: string | null;
+  latestOrderStatus: string | null;
   podDocumentUrl: string | null;
   podAttemptedAt: string | Date | null;
   pickupDate: string | null;
@@ -215,7 +221,7 @@ export function InventoryTable({ items, isAdmin, selectedId, totalCount, current
   }
 
   const toggleSelectAll = () => {
-    const sendableOnPage = items.filter(i => i.status === "ASSET_RETURN_TO_WAREHOUSE" || isDeployedStatus(i.status)).map(i => i.id);
+    const sendableOnPage = items.filter(isSendable).map(i => i.id);
     if (sendableOnPage.length === 0) return;
     
     const allSelected = sendableOnPage.every(id => selectedIds.has(id));
@@ -241,9 +247,9 @@ export function InventoryTable({ items, isAdmin, selectedId, totalCount, current
     });
   };
 
-  const allSendableOnPageSelected = items.length > 0 && 
-    items.filter(i => i.status === "ASSET_RETURN_TO_WAREHOUSE" || isDeployedStatus(i.status)).length > 0 &&
-    items.filter(i => i.status === "ASSET_RETURN_TO_WAREHOUSE" || isDeployedStatus(i.status)).every(i => selectedIds.has(i.id));
+  const sendableItemsOnPage = items.filter(isSendable);
+  const allSendableOnPageSelected = sendableItemsOnPage.length > 0 &&
+    sendableItemsOnPage.every(i => selectedIds.has(i.id));
 
   const filteredItems = columnFiltered;
 
@@ -278,7 +284,7 @@ export function InventoryTable({ items, isAdmin, selectedId, totalCount, current
                   className="accent-primary size-4 rounded cursor-pointer"
                   checked={allSendableOnPageSelected}
                   onChange={toggleSelectAll}
-                  disabled={items.filter(i => i.status === "ASSET_RETURN_TO_WAREHOUSE" || isDeployedStatus(i.status)).length === 0}
+                  disabled={sendableItemsOnPage.length === 0}
                   title="Select all available on this page"
                 />
               </th>
@@ -333,7 +339,7 @@ export function InventoryTable({ items, isAdmin, selectedId, totalCount, current
               </tr>
             ) : (
               filteredItems.map(item => {
-                const canSend = isSendable(item.status);
+                const canSend = isSendable(item);
                 const isSelected = selectedIds.has(item.id);
 
                 return (

@@ -102,6 +102,11 @@ export default async function AssignedAssetsPage(props: {
           orderBy: [{ assignedAt: "desc" }, { id: "desc" }],
           take: 1,
         },
+        assets: {
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: 1,
+          select: { order: { select: { status: true } } },
+        },
       },
     })
   ).sort(
@@ -267,10 +272,13 @@ export default async function AssignedAssetsPage(props: {
           currentPage={page}
           pageSize={pageSize}
           columnFilterValues={columnFilterValues}
-          items={items.map((i) => {
+          items={items.map(({ assets, ...i }) => {
             const latest = i.assignmentRecords[0];
             return {
               ...i,
+              latestOrderStatus: assets[0]?.order.status ?? null,
+              latestTrackingStatus: i.latestTrackingStatus,
+              latestDeliveryDate: safeISO(i.latestDeliveryDate),
               requestDate: safeISO(i.requestDate),
               slaStartDate: safeISO(i.slaStartDate),
               expectedDeliveryDate: safeISO(i.expectedDeliveryDate),
