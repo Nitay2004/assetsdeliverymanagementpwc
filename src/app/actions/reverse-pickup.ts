@@ -16,7 +16,7 @@ import { validateEwayBillNumber } from "@/lib/eway-bill";
 import { actionFailure, actionSuccess, type ActionResult } from "@/lib/action-result";
 import { formatTime24 } from "@/lib/time-format";
 import { canCancelReversePickupShipment, canEditReversePickupAddress } from "@/lib/reverse-pickup-status";
-import { notifyRoles } from "@/lib/notifications";
+import { notifyRoles, notifyUser } from "@/lib/notifications";
 
 function parseDate(value: string | null): Date | null {
   if (!value) return null;
@@ -424,13 +424,17 @@ export async function createReversePickupRequest(formData: FormData) {
     data: { returnPickupDate: new Date() },
   });
 
-  await notifyRoles(["LOGISTICS"], {
-    type: "REVERSE_PICKUP_CREATED",
+  const createdPayload = {
+    type: "REVERSE_PICKUP_CREATED" as const,
     title: "Reverse pickup raised",
     body: `${createdRequest.requestNumber} (${serialNumber}) is waiting for partner assignment.`,
     href: "/dashboard/logistics",
     dedupeKey: `rp-created:${createdRequest.id}`,
-  });
+  };
+  // The logistics team owns the next step, and the person who raised the
+  // request gets a confirmation on their own bell.
+  await notifyRoles(["LOGISTICS"], createdPayload);
+  await notifyUser(user.id, createdPayload);
 
   revalidatePath("/dashboard/reverse-pickup");
   revalidatePath("/dashboard/inventory");

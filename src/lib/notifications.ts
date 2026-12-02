@@ -41,8 +41,7 @@ export interface NotificationFeed {
 const FEED_LIMIT = 20;
 
 /**
- * Fans a notification out to every active user holding one of `roles`, plus all
- * active admins.
+ * Fans a notification out to every active user holding one of `roles`.
  *
  * Deliberately best-effort: a notification is a side effect of the business
  * action, never part of its transaction. If this throws, the caller's action
@@ -53,12 +52,8 @@ export async function notifyRoles(
   payload: NotificationPayload
 ): Promise<void> {
   try {
-    // Admins oversee every module, so they get the same event feed. The Set
-    // keeps a caller that already listed ADMIN from fanning out twice.
-    const recipients = Array.from(new Set<UserRole>([...roles, "ADMIN"]));
-
     const users = await prisma.user.findMany({
-      where: { role: { in: recipients }, isActive: true },
+      where: { role: { in: roles }, isActive: true },
       select: { id: true },
     });
     if (users.length === 0) return;
@@ -78,6 +73,33 @@ export async function notifyRoles(
     });
   } catch (error) {
     console.error("[notifications] fan-out failed", { type: payload.type, error });
+  }
+}
+
+/**
+ * Notifies one specific user. Used for "your request was raised" confirmations
+ * where the actor is not necessarily in the role that owns the next step.
+ */
+export async function notifyUser(
+  userId: string,
+  payload: NotificationPayload
+): Promise<void> {
+  try {
+    await prisma.notification.createMany({
+      data: [
+        {
+          userId,
+          type: payload.type,
+          title: payload.title,
+          body: payload.body ?? null,
+          href: payload.href ?? null,
+          dedupeKey: payload.dedupeKey ?? null,
+        },
+      ],
+      skipDuplicates: true,
+    });
+  } catch (error) {
+    console.error("[notifications] user fan-out failed", { type: payload.type, error });
   }
 }
 
