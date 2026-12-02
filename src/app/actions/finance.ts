@@ -5,9 +5,16 @@ import { getSession } from "@/lib/auth";
 import { requirePermission } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { syncOrderTrackingStatus } from "@/lib/order-sync";
+import { syncOrderDocumentsToInventory } from "@/lib/document-sync";
 import { orderTransitionError } from "@/lib/order-status";
 import { validateEwayBillNumber } from "@/lib/eway-bill";
-import { actionFailure, actionSuccess, type ActionResult } from "@/lib/action-result";
+import {
+  ActionFailure,
+  actionFailure,
+  actionSuccess,
+  failWith,
+  type ActionResult,
+} from "@/lib/action-result";
 
 export async function updateOrderFinance(
   orderId: string,
@@ -63,7 +70,8 @@ export async function deleteOrder(orderId: string) {
 export async function generateEwayBill(
   orderId: string,
   ewayBillNumber: string,
-  ewayBillDocumentUrl?: string | null
+  ewayBillDocumentUrl?: string | null,
+  docketNumber?: string
 ): Promise<ActionResult> {
   try {
     const user = await getSession();
@@ -76,8 +84,6 @@ export async function generateEwayBill(
     if (!order) return actionFailure("Order not found.");
 
     const docket = order.dockets[0];
-    if (!docket) return actionFailure("No docket found for this order. Add/assign a docket before generating the E-Way Bill.");
-
     const trimmedNumber = ewayBillNumber.trim();
     const formatError = validateEwayBillNumber(trimmedNumber);
     if (formatError) return actionFailure(formatError);
@@ -87,15 +93,43 @@ export async function generateEwayBill(
     const transitionError = orderTransitionError(order.status, targetStatus);
     if (transitionError) return actionFailure(transitionError);
 
+    // An order can reach EWAY_BILL_REQUESTED without a Docket row (for example
+    // via an import or an older workflow). Recover that state here instead of
+    // leaving the order stuck between Finance and Logistics.
+    let recoveredDocketNumber: string | null = null;
+    if (!docket) {
+      recoveredDocketNumber = docketNumber?.trim() || "";
+      if (!recoveredDocketNumber) {
+        return actionFailure("This order has no docket. Enter the docket number to continue.");
+      }
+      const docketOwner = await prisma.docket.findUnique({
+        where: { docketNumber: recoveredDocketNumber },
+        select: { orderId: true },
+      });
+      if (docketOwner && docketOwner.orderId !== orderId) {
+        return actionFailure(`Docket number ${recoveredDocketNumber} already belongs to another order.`);
+      }
+    }
+
     const duplicate = await prisma.docket.findFirst({
-      where: { ewayBillNumber: trimmedNumber, id: { not: docket.id } },
+      where: {
+        ewayBillNumber: trimmedNumber,
+        ...(docket?.id ? { id: { not: docket.id } } : {}),
+      },
       select: { id: true },
     });
     if (duplicate) return actionFailure("E-Way Bill number already exists.");
 
     await prisma.$transaction(async (tx) => {
+      const docketId = docket?.id ?? (
+        await tx.docket.create({
+          data: { orderId, docketNumber: recoveredDocketNumber },
+          select: { id: true },
+        })
+      ).id;
+
       await tx.docket.update({
-        where: { id: docket.id },
+        where: { id: docketId },
         data: { ewayBillNumber: trimmedNumber, ewayBillDocumentUrl: ewayBillDocumentUrl ?? null },
       });
 
@@ -104,19 +138,27 @@ export async function generateEwayBill(
         data: { status: targetStatus },
       });
       if (claimed.count === 0) {
-        throw new Error("Order status changed by another user. Please refresh and try again.");
+        failWith("Order status changed by another user. Please refresh and try again.");
       }
+
+      await syncOrderDocumentsToInventory(orderId, tx);
     });
 
     await syncOrderTrackingStatus(orderId, targetStatus);
 
     revalidatePath("/dashboard/finance");
     revalidatePath("/dashboard/logistics");
+    revalidatePath("/dashboard/inventory");
     return actionSuccess();
   } catch (error) {
+    if (error instanceof ActionFailure) return actionFailure(error.message);
     const message = error instanceof Error ? error.message : "";
     if (message === "Unauthorized" || message === "Permission denied") {
       return actionFailure(message);
+    }
+    const code = (error as { code?: unknown }).code;
+    if (code === "P2002") {
+      return actionFailure("Docket number or E-Way Bill number already exists.");
     }
     console.error("[generateEwayBill] failed", { orderId, error });
     return actionFailure("Could not generate E-Way Bill. Check the server log for details.");
