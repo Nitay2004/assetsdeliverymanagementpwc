@@ -34,7 +34,7 @@ export function AddButton() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-2 w-52 rounded-xl glass p-1.5 shadow-xl animate-in fade-in slide-in-from-top-2">
+        <div className="absolute right-0 top-full z-50 mt-2 w-52 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl animate-in fade-in slide-in-from-top-2">
           {addItems.map((item) => (
             <Link
               key={item.href}

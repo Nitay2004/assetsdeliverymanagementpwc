@@ -92,7 +92,7 @@ export function UserAvatar({ user, logoutAction }: UserAvatarProps) {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-2 w-56 rounded-xl glass p-2 shadow-xl animate-in fade-in slide-in-from-top-2">
+        <div className="absolute right-0 top-full z-50 mt-2 w-56 rounded-xl border bg-popover p-2 text-popover-foreground shadow-xl animate-in fade-in slide-in-from-top-2">
           <div className="px-3 py-2">
             <p className="text-sm font-medium text-foreground truncate">
               {user.name ?? user.email}

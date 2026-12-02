@@ -23,7 +23,7 @@ export async function Header() {
   });
 
   return (
-    <header className="h-14 sm:h-16 glass flex items-center justify-between px-3 sm:px-6 shadow-sm border-b-0 gap-2 sm:gap-4">
+    <header className="relative z-30 h-14 sm:h-16 glass flex items-center justify-between px-3 sm:px-6 shadow-sm border-b-0 gap-2 sm:gap-4">
       <div className="flex items-center gap-4 shrink-0 pl-10 md:pl-0">
         <h2 className="text-base sm:text-lg font-semibold tracking-tight text-foreground hidden sm:block">
           <ScrambleText text="Asset Management Portal" duration={3000} />

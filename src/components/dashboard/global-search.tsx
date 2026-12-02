@@ -97,7 +97,7 @@ export function GlobalSearch() {
       </div>
 
       {open && (
-        <div className="absolute top-full mt-1.5 left-0 right-0 rounded-xl bg-white/80 dark:bg-[#0d0d1a]/90 backdrop-blur-2xl shadow-xl border border-white/20 dark:border-white/5 overflow-hidden animate-in fade-in slide-in-from-top-1 z-50">
+        <div className="absolute top-full mt-1.5 left-0 right-0 rounded-xl border bg-popover text-popover-foreground shadow-xl overflow-hidden animate-in fade-in slide-in-from-top-1 z-50">
           {results.length === 0 && !loading ? (
             <div className="px-4 py-6 text-center text-sm text-muted-foreground">
               No results for &ldquo;{query}&rdquo;
