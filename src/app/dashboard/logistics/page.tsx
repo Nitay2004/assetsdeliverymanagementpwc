@@ -108,11 +108,12 @@ export default async function LogisticsPage(props: { searchParams: Promise<Recor
 
   const serialized = rawOrders.map(o => ({
     ...o,
+    // The table only needs the challan id/number. Sending the whole row would
+    // leak Prisma Decimal fields (cgst/sgst/taxableValue...) across the RSC
+    // boundary, which React rejects before the component even renders.
     deliveryChallans: o.deliveryChallans.map(dc => ({
-      ...dc,
-      taxableValue: dc.taxableValue ? Number(dc.taxableValue) : null,
-      igst: dc.igst ? Number(dc.igst) : null,
-      totalTaxAmount: dc.totalTaxAmount ? Number(dc.totalTaxAmount) : null,
+      id: dc.id,
+      dcNumber: dc.dcNumber,
     })),
   }));
 
