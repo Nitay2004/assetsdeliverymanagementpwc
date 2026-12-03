@@ -7,6 +7,8 @@ import {
   UNSYNCED_IN_TRANSIT_WHERE,
   UNSYNCED_RTO_WHERE,
 } from "@/lib/dashboard-pipeline";
+import { dashboardCreatedAt, type DashboardDateRange } from "@/lib/dashboard-date-range";
+import { reverseCancelledWhere } from "@/lib/dashboard-reverse";
 import type { OrderStatus, ReversePickupStatus, InventoryStatus, Prisma } from "@prisma/client";
 
 export interface TableOrderData {
@@ -23,14 +25,20 @@ export interface TableOrderData {
 export async function getOrdersByStatus(
   statuses: OrderStatus[],
   page: number = 1,
-  limit: number = 50
+  limit: number = 50,
+  dateRange?: DashboardDateRange
 ): Promise<{ orders: TableOrderData[]; total: number }> {
   await requireAuth();
   const skip = (page - 1) * limit;
+  const createdAt = dashboardCreatedAt(dateRange);
+  const where: Prisma.OrderWhereInput = {
+    status: { in: statuses },
+    ...(createdAt ? { createdAt } : {}),
+  };
 
   const [rawOrders, total] = await Promise.all([
     prisma.order.findMany({
-      where: { status: { in: statuses } },
+      where,
       include: {
         assets: { include: { inventoryItem: true } },
         dockets: { orderBy: [{ createdAt: "desc" }, { id: "asc" }] },
@@ -39,9 +47,7 @@ export async function getOrdersByStatus(
       skip,
       take: limit,
     }),
-    prisma.order.count({
-      where: { status: { in: statuses } },
-    }),
+    prisma.order.count({ where }),
   ]);
 
   const orders = rawOrders.map(o => ({
@@ -76,21 +82,28 @@ export interface TableReverseData {
 export async function getReversePickupsByStatus(
   statuses: ReversePickupStatus[],
   page: number = 1,
-  limit: number = 50
+  limit: number = 50,
+  options?: { dateRange?: DashboardDateRange; sla?: string | null }
 ): Promise<{ items: TableReverseData[]; total: number }> {
   await requireAuth();
   const skip = (page - 1) * limit;
+  const createdAt = dashboardCreatedAt(options?.dateRange);
+  const where: Prisma.ReversePickupRequestWhereInput = {
+    status: { in: statuses },
+    ...(createdAt ? { createdAt } : {}),
+  };
+  if (options?.sla) {
+    where.sla = { equals: options.sla, mode: "insensitive" };
+  }
 
   const [raw, total] = await Promise.all([
     prisma.reversePickupRequest.findMany({
-      where: { status: { in: statuses } },
+      where,
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       skip,
       take: limit,
     }),
-    prisma.reversePickupRequest.count({
-      where: { status: { in: statuses } },
-    }),
+    prisma.reversePickupRequest.count({ where }),
   ]);
 
   const items = raw.map(r => ({
@@ -110,21 +123,26 @@ export async function getReversePickupsByStatus(
 
 export async function getCancelledReversePickups(
   page: number = 1,
-  limit: number = 50
+  limit: number = 50,
+  dateRange?: DashboardDateRange
 ): Promise<{ items: TableReverseData[]; total: number }> {
   await requireAuth();
   const skip = (page - 1) * limit;
+  const createdAt = dashboardCreatedAt(dateRange);
+  // Same predicate the "Pick-ups Cancelled" card count uses.
+  const where: Prisma.ReversePickupRequestWhereInput = {
+    ...reverseCancelledWhere(),
+    ...(createdAt ? { createdAt } : {}),
+  };
 
   const [raw, total] = await Promise.all([
     prisma.reversePickupRequest.findMany({
-      where: { remark: { contains: "cancel", mode: "insensitive" } },
+      where,
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       skip,
       take: limit,
     }),
-    prisma.reversePickupRequest.count({
-      where: { remark: { contains: "cancel", mode: "insensitive" } },
-    }),
+    prisma.reversePickupRequest.count({ where }),
   ]);
 
   const items = raw.map(r => ({
@@ -154,21 +172,25 @@ export interface TableInventoryData {
 export async function getInventoryBySlaStatus(
   slaValue: string,
   page: number = 1,
-  limit: number = 50
+  limit: number = 50,
+  dateRange?: DashboardDateRange
 ): Promise<{ items: TableInventoryData[]; total: number }> {
   await requireAuth();
   const skip = (page - 1) * limit;
+  const createdAt = dashboardCreatedAt(dateRange);
+  const where: Prisma.InventoryItemWhereInput = {
+    slaStatus: { equals: slaValue, mode: "insensitive" },
+    ...(createdAt ? { createdAt } : {}),
+  };
 
   const [raw, total] = await Promise.all([
     prisma.inventoryItem.findMany({
-      where: { slaStatus: { equals: slaValue, mode: "insensitive" } },
+      where,
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       skip,
       take: limit,
     }),
-    prisma.inventoryItem.count({
-      where: { slaStatus: { equals: slaValue, mode: "insensitive" } },
-    }),
+    prisma.inventoryItem.count({ where }),
   ]);
 
   const items = raw.map(i => ({
@@ -196,22 +218,26 @@ export interface TableInventoryStatusData {
 export async function getInventoryByStatus(
   status: string,
   page: number = 1,
-  limit: number = 50
+  limit: number = 50,
+  dateRange?: DashboardDateRange
 ): Promise<{ items: TableInventoryStatusData[]; total: number }> {
   await requireAuth();
   const skip = (page - 1) * limit;
   const statusFilter: InventoryStatus = status as InventoryStatus;
+  const createdAt = dashboardCreatedAt(dateRange);
+  const where: Prisma.InventoryItemWhereInput = {
+    status: { equals: statusFilter },
+    ...(createdAt ? { createdAt } : {}),
+  };
 
   const [raw, total] = await Promise.all([
     prisma.inventoryItem.findMany({
-      where: { status: { equals: statusFilter } },
+      where,
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       skip,
       take: limit,
     }),
-    prisma.inventoryItem.count({
-      where: { status: { equals: statusFilter } },
-    }),
+    prisma.inventoryItem.count({ where }),
   ]);
 
   const items = raw.map(i => ({
@@ -242,7 +268,8 @@ export interface TableInventoryDeliveryData {
 export async function getInventoryItemsByTrackingKeywords(
   keywords: string[],
   page: number = 1,
-  limit: number = 50
+  limit: number = 50,
+  dateRange?: DashboardDateRange
 ): Promise<{ items: TableInventoryDeliveryData[]; total: number }> {
   await requireAuth();
   const skip = (page - 1) * limit;
@@ -255,7 +282,10 @@ export async function getInventoryItemsByTrackingKeywords(
     : keywords.includes("rto")
       ? UNSYNCED_RTO_WHERE
       : UNSYNCED_IN_TRANSIT_WHERE;
-  const where: Prisma.InventoryItemWhereInput = stageWhere;
+  const createdAt = dashboardCreatedAt(dateRange);
+  const where: Prisma.InventoryItemWhereInput = createdAt
+    ? { AND: [stageWhere, { createdAt }] }
+    : stageWhere;
 
   const [raw, total] = await Promise.all([
     prisma.inventoryItem.findMany({

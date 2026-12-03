@@ -35,6 +35,14 @@ import {
   DASHBOARD_IN_TRANSIT_KEYWORDS,
   DASHBOARD_RTO_KEYWORDS,
 } from "@/lib/dashboard-pipeline";
+import { dashboardCreatedAt } from "@/lib/dashboard-date-range";
+import {
+  REVERSE_ALL_STATUSES,
+  REVERSE_PICKUPS_DONE_STATUSES,
+  REVERSE_IN_TRANSIT_STATUSES,
+  REVERSE_RECEIVED_STATUSES,
+  REVERSE_QC_STATUSES,
+} from "@/lib/dashboard-reverse";
 
 const STATUS_CONFIG = Object.fromEntries(
   ORDER_STATUSES.map(status => [status, { label: ORDER_STATUS_LABELS[status], color: ORDER_STATUS_COLORS[status] }])
@@ -58,17 +66,13 @@ export default async function DashboardPage(props: {
   const user = await getSession();
   const isPwc = user?.role === "PWC";
   const searchParams = await props.searchParams;
-  const fromRaw = typeof searchParams.from === "string" ? searchParams.from : undefined;
-  const toRaw = typeof searchParams.to === "string" ? searchParams.to : undefined;
 
-  const dateFilter: Record<string, Date> = {};
-  if (fromRaw) dateFilter.gte = new Date(fromRaw);
-  if (toRaw) {
-    const end = new Date(toRaw);
-    end.setDate(end.getDate() + 1);
-    dateFilter.lt = end;
-  }
-  const createdAt = Object.keys(dateFilter).length ? dateFilter : undefined;
+  // Validate the date range before it reaches Prisma. Bad values such as
+  // `?from=abc` used to become an Invalid Date and crash the page.
+  const createdAt = dashboardCreatedAt({
+    from: typeof searchParams.from === "string" ? searchParams.from : undefined,
+    to: typeof searchParams.to === "string" ? searchParams.to : undefined,
+  });
   const orderWhere = createdAt ? { createdAt } : undefined;
   const inventoryWhere = createdAt ? { createdAt } : undefined;
   const reverseWhere = createdAt ? { createdAt } : undefined;
@@ -156,16 +160,12 @@ export default async function DashboardPage(props: {
   const reverseStatusMap = new Map(reversePickupStatuses.map(r => [r.status, r._count._all]));
   const reverseStatusCount = (...statuses: string[]) =>
     statuses.reduce((sum, s) => sum + (reverseStatusMap.get(s as never) ?? 0), 0);
-  const reversePickupCount = reverseStatusMap.values().reduce((sum, c) => sum + c, 0);
-  const reversePickupsDone = reverseStatusCount("PICKED_UP", "COMPLETED");
+  const reversePickupCount = Array.from(reverseStatusMap.values()).reduce((sum, c) => sum + c, 0);
+  const reversePickupsDone = reverseStatusCount(...REVERSE_PICKUPS_DONE_STATUSES);
   const reversePickupsCancelled = reverseStatusCount("PICKUP_CANCELLED") + reverseRemarkCancelCount;
-  const reverseInTransit = reverseStatusCount(
-    "IN_TRANSIT", "DC_REQUESTED", "DC_GENERATED",
-    "EWAY_BILL_REQUESTED", "EWAY_BILL_GENERATED",
-    "DOCKET_REQUESTED", "DOCKET_ASSIGNED", "INSPECTED", "PICKED_UP"
-  );
-  const reverseReceivedInWh = reverseStatusCount("RECEIVED_AT_WAREHOUSE", "COMPLETED");
-  const reverseAlignQc = reverseStatusCount("QC_CLEANED", "QC_COMPLETED", "BLANCO_CLEARED", "BLANCO_PURGED");
+  const reverseInTransit = reverseStatusCount(...REVERSE_IN_TRANSIT_STATUSES);
+  const reverseReceivedInWh = reverseStatusCount(...REVERSE_RECEIVED_STATUSES);
+  const reverseAlignQc = reverseStatusCount(...REVERSE_QC_STATUSES);
   const reverseSlaMet = reverseSlaMetCount;
 
   // Group inventory items by invoicing warehouse
@@ -209,7 +209,9 @@ export default async function DashboardPage(props: {
       message: `Order for ${o.clientName} → ${o.deliveryLocation} (${STATUS_CONFIG[o.status]?.label ?? o.status})`,
       time: timeAgo(o.updatedAt),
       module: "Orders",
-      href: `/dashboard/warehouse?selected=${o.id}`,
+      // There is no `?selected=` handler on the warehouse list; the order detail
+      // page is the route that actually opens the clicked order.
+      href: `/dashboard/warehouse/${o.id}`,
     })),
     ...recentInventory.map((i) => ({
       id: `inv-${i.id}`,
@@ -386,7 +388,7 @@ export default async function DashboardPage(props: {
             modalTitle="All Reverse Requests"
             modalIcon={<Target className="size-5 text-blue-600" />}
             modalIconBg="bg-blue-50"
-            statuses={["REQUESTED", "PARTNER_ASSIGNED", "DC_REQUESTED", "DC_GENERATED", "EWAY_BILL_REQUESTED", "EWAY_BILL_GENERATED", "DOCKET_REQUESTED", "DOCKET_ASSIGNED", "INSPECTED", "PICKED_UP", "PICKUP_CANCELLED", "DUPLICATE", "ALREADY_SUBMITTED_TO_PWC_OFFICE", "PENDING", "PWC_CONFIRMATION_AWAITED", "GATEPASS_PENDING", "ALIGN_FOR_PICKUP", "IN_TRANSIT", "ON_HOLD", "RTO_CASE", "LOST_DEVICE", "RECEIVED_AT_WAREHOUSE", "QC_CLEANED", "QC_COMPLETED", "BLANCO_CLEARED", "BLANCO_PURGED", "BLANCO_CERTIFIED", "COMPLETED"]}
+            statuses={REVERSE_ALL_STATUSES}
           />
           <ReverseStatCard
             icon={<CheckCircle className="size-5 text-green-600" />}
@@ -397,7 +399,7 @@ export default async function DashboardPage(props: {
             modalTitle="Pick-ups Done"
             modalIcon={<CheckCircle className="size-5 text-green-600" />}
             modalIconBg="bg-green-50"
-            statuses={["PICKED_UP", "COMPLETED"]}
+            statuses={REVERSE_PICKUPS_DONE_STATUSES}
           />
           <CancelledReverseStatCard
             icon={<XCircle className="size-5 text-red-500" />}
@@ -418,7 +420,7 @@ export default async function DashboardPage(props: {
             modalTitle="In-Transit Requests"
             modalIcon={<Truck className="size-5 text-cyan-600" />}
             modalIconBg="bg-cyan-50"
-            statuses={["IN_TRANSIT", "PICKED_UP", "DC_REQUESTED", "DC_GENERATED", "EWAY_BILL_REQUESTED", "EWAY_BILL_GENERATED", "DOCKET_REQUESTED", "DOCKET_ASSIGNED", "INSPECTED"]}
+            statuses={REVERSE_IN_TRANSIT_STATUSES}
           />
           <ReverseStatCard
             icon={<Warehouse className="size-5 text-emerald-600" />}
@@ -429,7 +431,7 @@ export default async function DashboardPage(props: {
             modalTitle="Received in Warehouse"
             modalIcon={<Warehouse className="size-5 text-emerald-600" />}
             modalIconBg="bg-emerald-50"
-            statuses={["RECEIVED_AT_WAREHOUSE", "COMPLETED"]}
+            statuses={REVERSE_RECEIVED_STATUSES}
           />
           <ReverseStatCard
             icon={<ClipboardCheck className="size-5 text-violet-600" />}
@@ -440,7 +442,7 @@ export default async function DashboardPage(props: {
             modalTitle="Align for QC & Blancco"
             modalIcon={<ClipboardCheck className="size-5 text-violet-600" />}
             modalIconBg="bg-violet-50"
-            statuses={["QC_CLEANED", "QC_COMPLETED", "BLANCO_CLEARED", "BLANCO_PURGED", "BLANCO_CERTIFIED"]}
+            statuses={REVERSE_QC_STATUSES}
           />
           {!isPwc && (
             <ReverseStatCard
@@ -452,7 +454,8 @@ export default async function DashboardPage(props: {
               modalTitle="SLA Met Requests"
               modalIcon={<CheckCircle className="size-5 text-green-600" />}
               modalIconBg="bg-green-50"
-              statuses={["REQUESTED", "PARTNER_ASSIGNED", "DC_REQUESTED", "DC_GENERATED", "EWAY_BILL_REQUESTED", "EWAY_BILL_GENERATED", "DOCKET_REQUESTED", "DOCKET_ASSIGNED", "INSPECTED", "PICKED_UP", "PICKUP_CANCELLED", "DUPLICATE", "ALREADY_SUBMITTED_TO_PWC_OFFICE", "PENDING", "PWC_CONFIRMATION_AWAITED", "GATEPASS_PENDING", "ALIGN_FOR_PICKUP", "IN_TRANSIT", "ON_HOLD", "RTO_CASE", "LOST_DEVICE", "RECEIVED_AT_WAREHOUSE", "QC_CLEANED", "QC_COMPLETED", "BLANCO_CLEARED", "BLANCO_PURGED", "BLANCO_CERTIFIED", "COMPLETED"]}
+              statuses={REVERSE_ALL_STATUSES}
+              slaValue="met"
             />
           )}
         </div>

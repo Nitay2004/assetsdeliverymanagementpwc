@@ -15,9 +15,11 @@ interface Props {
   modalIcon: React.ReactNode;
   modalIconBg: string;
   statuses: ReversePickupStatus[];
+  /** Optional SLA filter, e.g. "met" for the SLA Met card. */
+  slaValue?: string;
 }
 
-export function ReverseStatCard({ icon, iconBg, label, value, subtitle, modalTitle, modalIcon, modalIconBg, statuses }: Props) {
+export function ReverseStatCard({ icon, iconBg, label, value, subtitle, modalTitle, modalIcon, modalIconBg, statuses, slaValue }: Props) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -37,6 +39,7 @@ export function ReverseStatCard({ icon, iconBg, label, value, subtitle, modalTit
         icon={modalIcon}
         iconBg={modalIconBg}
         statuses={statuses}
+        slaValue={slaValue}
       />
     </>
   );

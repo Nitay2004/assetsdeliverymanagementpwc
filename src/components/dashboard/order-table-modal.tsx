@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
 import { X, ChevronLeft, ChevronRight, Loader2, Laptop } from "lucide-react";
 import { getOrdersByStatus, getInventoryItemsByTrackingKeywords } from "@/app/actions/dashboard";
@@ -45,6 +46,11 @@ const STATUS_COLORS: Record<string, string> = {
 const PAGE_SIZE = 50;
 
 export function OrderTableModal({ open, onClose, title, icon, iconBg, statuses, inventoryTrackingKeywords }: Props) {
+  const searchParams = useSearchParams();
+  // The cards are counted with the dashboard's date filter, so the tables must
+  // use the very same `from`/`to` values or the totals will disagree.
+  const from = searchParams.get("from");
+  const to = searchParams.get("to");
   const [orders, setOrders] = useState<Awaited<ReturnType<typeof getOrdersByStatus>>["orders"]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -57,34 +63,33 @@ export function OrderTableModal({ open, onClose, title, icon, iconBg, statuses, 
   const fetchPage = useCallback(async (p: number) => {
     setLoading(true);
     try {
-      const data = await getOrdersByStatus(statuses, p, PAGE_SIZE);
+      const data = await getOrdersByStatus(statuses, p, PAGE_SIZE, { from, to });
       setOrders(data.orders);
       setTotal(data.total);
       setPage(p);
     } finally {
       setLoading(false);
     }
-  }, [statuses]);
+  }, [statuses, from, to]);
 
   const fetchInventoryPage = useCallback(async (p: number) => {
     if (!inventoryTrackingKeywords || inventoryTrackingKeywords.length === 0) return;
     setInvLoading(true);
     try {
-      const data = await getInventoryItemsByTrackingKeywords(inventoryTrackingKeywords, p, PAGE_SIZE);
+      const data = await getInventoryItemsByTrackingKeywords(inventoryTrackingKeywords, p, PAGE_SIZE, { from, to });
       setInventoryItems(data.items);
       setInvTotal(data.total);
       setInvPage(p);
     } finally {
       setInvLoading(false);
     }
-  }, [inventoryTrackingKeywords]);
+  }, [inventoryTrackingKeywords, from, to]);
 
   useEffect(() => {
     if (open) {
-      setPage(1);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-open mirrors the other dashboard modals
       fetchPage(1);
       if (inventoryTrackingKeywords && inventoryTrackingKeywords.length > 0) {
-        setInvPage(1);
         fetchInventoryPage(1);
       }
     }

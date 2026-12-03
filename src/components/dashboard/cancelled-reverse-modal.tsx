@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
 import { X, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { getCancelledReversePickups } from "@/app/actions/dashboard";
@@ -16,6 +17,9 @@ interface Props {
 const PAGE_SIZE = 50;
 
 export function CancelledReverseModal({ open, onClose, title, icon, iconBg }: Props) {
+  const searchParams = useSearchParams();
+  const from = searchParams.get("from");
+  const to = searchParams.get("to");
   const [items, setItems] = useState<Awaited<ReturnType<typeof getCancelledReversePickups>>["items"]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -24,18 +28,18 @@ export function CancelledReverseModal({ open, onClose, title, icon, iconBg }: Pr
   const fetchPage = useCallback(async (p: number) => {
     setLoading(true);
     try {
-      const data = await getCancelledReversePickups(p, PAGE_SIZE);
+      const data = await getCancelledReversePickups(p, PAGE_SIZE, { from, to });
       setItems(data.items);
       setTotal(data.total);
       setPage(p);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [from, to]);
 
   useEffect(() => {
     if (open) {
-      setPage(1);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-open mirrors the other dashboard modals
       fetchPage(1);
     }
   }, [open, fetchPage]);

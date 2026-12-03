@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
 import { X, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { getInventoryByStatus } from "@/app/actions/dashboard";
@@ -18,6 +19,9 @@ interface Props {
 const PAGE_SIZE = 50;
 
 export function InventoryStatusTableModal({ open, onClose, title, status, icon, iconBg }: Props) {
+  const searchParams = useSearchParams();
+  const from = searchParams.get("from");
+  const to = searchParams.get("to");
   const [items, setItems] = useState<Awaited<ReturnType<typeof getInventoryByStatus>>["items"]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -26,14 +30,14 @@ export function InventoryStatusTableModal({ open, onClose, title, status, icon, 
   const fetchPage = useCallback(async (p: number) => {
     setLoading(true);
     try {
-      const data = await getInventoryByStatus(status, p, PAGE_SIZE);
+      const data = await getInventoryByStatus(status, p, PAGE_SIZE, { from, to });
       setItems(data.items);
       setTotal(data.total);
       setPage(p);
     } finally {
       setLoading(false);
     }
-  }, [status]);
+  }, [status, from, to]);
 
   useEffect(() => {
     if (open) {

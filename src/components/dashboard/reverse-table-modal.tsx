@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
 import { X, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { getReversePickupsByStatus } from "@/app/actions/dashboard";
@@ -13,6 +14,8 @@ interface Props {
   icon: React.ReactNode;
   iconBg: string;
   statuses: ReversePickupStatus[];
+  /** Optional SLA filter, e.g. "met" for the SLA Met card. */
+  slaValue?: string;
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -80,7 +83,10 @@ const STATUS_COLORS: Record<string, string> = {
 
 const PAGE_SIZE = 50;
 
-export function ReverseTableModal({ open, onClose, title, icon, iconBg, statuses }: Props) {
+export function ReverseTableModal({ open, onClose, title, icon, iconBg, statuses, slaValue }: Props) {
+  const searchParams = useSearchParams();
+  const from = searchParams.get("from");
+  const to = searchParams.get("to");
   const [items, setItems] = useState<Awaited<ReturnType<typeof getReversePickupsByStatus>>["items"]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -89,18 +95,21 @@ export function ReverseTableModal({ open, onClose, title, icon, iconBg, statuses
   const fetchPage = useCallback(async (p: number) => {
     setLoading(true);
     try {
-      const data = await getReversePickupsByStatus(statuses, p, PAGE_SIZE);
+      const data = await getReversePickupsByStatus(statuses, p, PAGE_SIZE, {
+        dateRange: { from, to },
+        sla: slaValue,
+      });
       setItems(data.items);
       setTotal(data.total);
       setPage(p);
     } finally {
       setLoading(false);
     }
-  }, [statuses]);
+  }, [statuses, slaValue, from, to]);
 
   useEffect(() => {
     if (open) {
-      setPage(1);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-open mirrors the other dashboard modals
       fetchPage(1);
     }
   }, [open, fetchPage]);
