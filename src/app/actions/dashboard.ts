@@ -3,9 +3,8 @@
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import {
-  UNSYNCED_DELIVERED_WHERE,
-  UNSYNCED_IN_TRANSIT_WHERE,
-  UNSYNCED_RTO_WHERE,
+  DASHBOARD_STAGE_WHERE,
+  type DashboardInventoryStage,
 } from "@/lib/dashboard-pipeline";
 import { dashboardCreatedAt, type DashboardDateRange } from "@/lib/dashboard-date-range";
 import { reverseCancelledWhere } from "@/lib/dashboard-reverse";
@@ -258,6 +257,7 @@ export interface TableInventoryDeliveryData {
   serialNumber: string;
   model: string;
   employeeName: string | null;
+  status: string;
   trackingStatus: string | null;
   trackingSubStatus: string | null;
   city: string | null;
@@ -265,8 +265,8 @@ export interface TableInventoryDeliveryData {
   dcNumber: string | null;
 }
 
-export async function getInventoryItemsByTrackingKeywords(
-  keywords: string[],
+export async function getInventoryItemsByStage(
+  stage: DashboardInventoryStage,
   page: number = 1,
   limit: number = 50,
   dateRange?: DashboardDateRange
@@ -277,11 +277,7 @@ export async function getInventoryItemsByTrackingKeywords(
   // Reuse the exact predicates the card counts come from. Otherwise the modal's
   // row count drifts from the number printed on the card (double-counted or
   // missing rows, especially for delivery-date-only Excel rows).
-  const stageWhere = keywords.includes("deliver")
-    ? UNSYNCED_DELIVERED_WHERE
-    : keywords.includes("rto")
-      ? UNSYNCED_RTO_WHERE
-      : UNSYNCED_IN_TRANSIT_WHERE;
+  const stageWhere = DASHBOARD_STAGE_WHERE[stage];
   const createdAt = dashboardCreatedAt(dateRange);
   const where: Prisma.InventoryItemWhereInput = createdAt
     ? { AND: [stageWhere, { createdAt }] }
@@ -302,6 +298,7 @@ export async function getInventoryItemsByTrackingKeywords(
     serialNumber: i.serialNumber,
     model: i.model,
     employeeName: i.employeeName,
+    status: i.status,
     trackingStatus: i.trackingStatus,
     trackingSubStatus: i.trackingSubStatus,
     city: i.city,

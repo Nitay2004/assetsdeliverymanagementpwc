@@ -31,9 +31,6 @@ import { DEPLOYED_STATUSES } from "@/lib/inventory-status";
 import { ORDER_STATUSES, ORDER_STATUS_LABELS, ORDER_STATUS_COLORS } from "@/lib/order-status";
 import {
   getForwardPipelineCounts,
-  DASHBOARD_DELIVERED_KEYWORDS,
-  DASHBOARD_IN_TRANSIT_KEYWORDS,
-  DASHBOARD_RTO_KEYWORDS,
 } from "@/lib/dashboard-pipeline";
 import { dashboardCreatedAt } from "@/lib/dashboard-date-range";
 import {
@@ -149,7 +146,30 @@ export default async function DashboardPage(props: {
     pendingMaterialization,
     pipelineData,
     totalOrders,
+    inventoryCounts: forwardInventoryCounts,
   } = pipeline;
+
+  // Order-only halves, shown on the card subtitle next to the inventory half so
+  // it is obvious that each combined number comes from both sources.
+  const pendingAllocationOrders = pipeline.statusCounts.ORDER_PLACED;
+  const transitOrders = pipeline.statusCounts.DISPATCHED;
+  const deliveredOrders = pipeline.statusCounts.DELIVERED + pipeline.statusCounts.DELIVERY_CONFIRMED;
+  const rtoOrders =
+    pipeline.statusCounts.RTO +
+    pipeline.statusCounts.RTO_DC_REQUESTED +
+    pipeline.statusCounts.RTO_DC_GENERATED +
+    pipeline.statusCounts.RTO_EWAY_BILL_REQUESTED +
+    pipeline.statusCounts.RTO_EWAY_BILL_GENERATED +
+    pipeline.statusCounts.RTO_IN_TRANSIT +
+    pipeline.statusCounts.RTO_DELIVERED_TO_WAREHOUSE;
+  const inventoryTotal =
+    forwardInventoryCounts.warehouse +
+    forwardInventoryCounts.inTransit +
+    forwardInventoryCounts.delivered +
+    forwardInventoryCounts.rto;
+
+  const sourceBreakdown = (orders: number, inventory: number) =>
+    `${orders} order${orders !== 1 ? "s" : ""} + ${inventory} inventory`;
 
   const totalInventory = inventoryStatuses.reduce((sum, r) => sum + r._count._all, 0);
   const newStock = inventoryStatusCount("PROVISION_PENDING");
@@ -285,7 +305,7 @@ export default async function DashboardPage(props: {
           <h2 className="text-lg font-semibold text-foreground">Forward Shipment</h2>
           {pendingMaterialization > 0 && (
             <span className="text-xs text-amber-700 bg-amber-50 px-2.5 py-1 rounded-full">
-              {pendingMaterialization.toLocaleString()} delivered assets pending sync — included from Inventory
+              {pendingMaterialization.toLocaleString()} delivered Excel assets included from Inventory — sync to create orders
             </span>
           )}
         </div>
@@ -295,11 +315,12 @@ export default async function DashboardPage(props: {
           iconBg="bg-yellow-100"
           label="In Warehouse Allocation"
           value={pendingAllocationCount}
-          subtitle="Awaiting warehouse"
+          subtitle={sourceBreakdown(pendingAllocationOrders, forwardInventoryCounts.warehouse)}
           modalTitle="Pending Allocation Orders"
           modalIcon={<Clock className="size-5 text-yellow-600" />}
           modalIconBg="bg-yellow-100"
           statuses={["ORDER_PLACED"]}
+          inventoryStage="warehouse"
         />
         <OrderStatCard
           icon={<Clock className="size-5 text-purple-600" />}
@@ -328,36 +349,36 @@ export default async function DashboardPage(props: {
           iconBg="bg-orange-100"
           label="In Transit"
           value={inTransitCount}
-          subtitle="Currently dispatched"
+          subtitle={sourceBreakdown(transitOrders, forwardInventoryCounts.inTransit)}
           modalTitle="In Transit Orders"
           modalIcon={<Truck className="size-5 text-orange-600" />}
           modalIconBg="bg-orange-100"
           statuses={["DISPATCHED"]}
-          inventoryTrackingKeywords={DASHBOARD_IN_TRANSIT_KEYWORDS}
+          inventoryStage="in-transit"
         />
         <OrderStatCard
           icon={<CheckCircle className="size-5 text-green-600" />}
           iconBg="bg-green-100"
           label="Delivered"
           value={deliveredCount}
-          subtitle="Successfully delivered"
+          subtitle={sourceBreakdown(deliveredOrders, forwardInventoryCounts.delivered)}
           modalTitle="Delivered Orders"
           modalIcon={<CheckCircle className="size-5 text-green-600" />}
           modalIconBg="bg-green-100"
           statuses={["DELIVERED", "DELIVERY_CONFIRMED"]}
-          inventoryTrackingKeywords={DASHBOARD_DELIVERED_KEYWORDS}
+          inventoryStage="delivered"
         />
         <OrderStatCard
           icon={<AlertTriangle className="size-5 text-red-500" />}
           iconBg="bg-red-50"
           label="RTO"
           value={rtoCount}
-          subtitle="Return to origin"
+          subtitle={sourceBreakdown(rtoOrders, forwardInventoryCounts.rto)}
           modalTitle="RTO Orders"
           modalIcon={<AlertTriangle className="size-5 text-red-500" />}
           modalIconBg="bg-red-50"
           statuses={["RTO", "RTO_DC_REQUESTED", "RTO_DC_GENERATED", "RTO_EWAY_BILL_REQUESTED", "RTO_EWAY_BILL_GENERATED", "RTO_IN_TRANSIT", "RTO_DELIVERED_TO_WAREHOUSE"]}
-          inventoryTrackingKeywords={DASHBOARD_RTO_KEYWORDS}
+          inventoryStage="rto"
         />
         {!isPwc && (
           <InventorySlaStatCard
@@ -467,13 +488,13 @@ export default async function DashboardPage(props: {
         <div className="lg:col-span-3 rounded-xl glass shadow-sm overflow-hidden">
           <div className="px-6 py-4 border-b border-black/5">
             <h2 className="text-lg font-semibold text-foreground">Order Pipeline</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">Distribution across delivery stages</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Orders + Excel inventory across delivery stages</p>
           </div>
           <div className="p-6">
             {pipelineData.length === 0 ? (
-              <p className="text-sm text-muted-foreground text-center py-8">No orders to display.</p>
+              <p className="text-sm text-muted-foreground text-center py-8">No pipeline data to display.</p>
             ) : (
-              <OrderPipeline data={pipelineData} total={totalOrders} />
+              <OrderPipeline data={pipelineData} total={totalOrders + inventoryTotal} />
             )}
           </div>
         </div>

@@ -4,9 +4,11 @@ import { useState, useEffect, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
 import { X, ChevronLeft, ChevronRight, Loader2, Laptop } from "lucide-react";
-import { getOrdersByStatus, getInventoryItemsByTrackingKeywords } from "@/app/actions/dashboard";
+import { getOrdersByStatus, getInventoryItemsByStage } from "@/app/actions/dashboard";
 import type { OrderStatus } from "@prisma/client";
 import type { TableInventoryDeliveryData } from "@/app/actions/dashboard";
+import type { DashboardInventoryStage } from "@/lib/dashboard-pipeline";
+import { inventoryStatusLabel } from "@/lib/inventory-status";
 import { ORDER_STATUS_LABELS as STATUS_LABELS } from "@/lib/order-status";
 
 interface Props {
@@ -16,7 +18,8 @@ interface Props {
   icon: React.ReactNode;
   iconBg: string;
   statuses: OrderStatus[];
-  inventoryTrackingKeywords?: string[];
+  /** Inventory-only half of the card (Excel rows that no order represents yet). */
+  inventoryStage?: DashboardInventoryStage;
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -45,7 +48,7 @@ const STATUS_COLORS: Record<string, string> = {
 
 const PAGE_SIZE = 50;
 
-export function OrderTableModal({ open, onClose, title, icon, iconBg, statuses, inventoryTrackingKeywords }: Props) {
+export function OrderTableModal({ open, onClose, title, icon, iconBg, statuses, inventoryStage }: Props) {
   const searchParams = useSearchParams();
   // The cards are counted with the dashboard's date filter, so the tables must
   // use the very same `from`/`to` values or the totals will disagree.
@@ -73,27 +76,27 @@ export function OrderTableModal({ open, onClose, title, icon, iconBg, statuses, 
   }, [statuses, from, to]);
 
   const fetchInventoryPage = useCallback(async (p: number) => {
-    if (!inventoryTrackingKeywords || inventoryTrackingKeywords.length === 0) return;
+    if (!inventoryStage) return;
     setInvLoading(true);
     try {
-      const data = await getInventoryItemsByTrackingKeywords(inventoryTrackingKeywords, p, PAGE_SIZE, { from, to });
+      const data = await getInventoryItemsByStage(inventoryStage, p, PAGE_SIZE, { from, to });
       setInventoryItems(data.items);
       setInvTotal(data.total);
       setInvPage(p);
     } finally {
       setInvLoading(false);
     }
-  }, [inventoryTrackingKeywords, from, to]);
+  }, [inventoryStage, from, to]);
 
   useEffect(() => {
     if (open) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-open mirrors the other dashboard modals
       fetchPage(1);
-      if (inventoryTrackingKeywords && inventoryTrackingKeywords.length > 0) {
+      if (inventoryStage) {
         fetchInventoryPage(1);
       }
     }
-  }, [open, fetchPage, fetchInventoryPage, inventoryTrackingKeywords]);
+  }, [open, fetchPage, fetchInventoryPage, inventoryStage]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const invTotalPages = Math.max(1, Math.ceil(invTotal / PAGE_SIZE));
@@ -111,7 +114,7 @@ export function OrderTableModal({ open, onClose, title, icon, iconBg, statuses, 
             <div>
               <h2 className="text-lg font-semibold">{title}</h2>
               <p className="text-sm text-muted-foreground">
-                {loading ? "Loading..." : inventoryTrackingKeywords ? `${total} orders, ${invTotal} assets` : `${total} order${total !== 1 ? "s" : ""}`}
+                {loading ? "Loading..." : inventoryStage ? `${total} orders, ${invTotal} inventory assets` : `${total} order${total !== 1 ? "s" : ""}`}
               </p>
             </div>
           </div>
@@ -123,7 +126,7 @@ export function OrderTableModal({ open, onClose, title, icon, iconBg, statuses, 
         <div className="overflow-auto p-6 min-h-[200px] space-y-6">
           {/* Orders Section */}
           <div>
-            {!inventoryTrackingKeywords && (
+            {!inventoryStage && (
               <p className="text-sm text-muted-foreground mb-2">
                 {loading ? "Loading..." : `${total} order${total !== 1 ? "s" : ""}`}
               </p>
@@ -133,7 +136,7 @@ export function OrderTableModal({ open, onClose, title, icon, iconBg, statuses, 
                 <Loader2 className="size-6 text-muted-foreground animate-spin" />
               </div>
             ) : orders.length === 0 ? (
-              !inventoryTrackingKeywords && (
+              !inventoryStage && (
                 <p className="text-sm text-muted-foreground text-center py-8">No orders found.</p>
               )
             ) : (
@@ -193,13 +196,13 @@ export function OrderTableModal({ open, onClose, title, icon, iconBg, statuses, 
             )}
           </div>
 
-          {/* Assigned Assets Section */}
-          {inventoryTrackingKeywords && inventoryTrackingKeywords.length > 0 && (
+          {/* Inventory Section (Excel rows not yet turned into orders) */}
+          {inventoryStage && (
             <div>
               <div className="flex items-center gap-2 mb-3 pt-4 border-t">
                 <Laptop className="size-4 text-primary" />
                 <h3 className="text-sm font-semibold text-foreground">
-                  Assigned Assets ({invTotal} laptop{invTotal !== 1 ? "s" : ""})
+                  Inventory Assets ({invTotal} laptop{invTotal !== 1 ? "s" : ""})
                 </h3>
               </div>
               {invLoading ? (
@@ -207,7 +210,7 @@ export function OrderTableModal({ open, onClose, title, icon, iconBg, statuses, 
                   <Loader2 className="size-5 text-muted-foreground animate-spin" />
                 </div>
               ) : inventoryItems.length === 0 ? (
-                <p className="text-sm text-muted-foreground text-center py-4">No matching assigned assets found.</p>
+                <p className="text-sm text-muted-foreground text-center py-4">No matching inventory assets found.</p>
               ) : (
                 <table className="w-full text-sm text-left">
                   <thead className="text-xs text-muted-foreground uppercase bg-muted/40 border-b sticky top-0">
@@ -228,7 +231,7 @@ export function OrderTableModal({ open, onClose, title, icon, iconBg, statuses, 
                         <td className="px-4 py-3 font-mono text-xs">{item.serialNumber}</td>
                         <td className="px-4 py-3">
                           <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-700">
-                            {item.trackingStatus || item.trackingSubStatus || "—"}
+                            {item.trackingStatus || item.trackingSubStatus || inventoryStatusLabel(item.status)}
                           </span>
                         </td>
                         <td className="px-4 py-3 text-muted-foreground">
@@ -244,7 +247,7 @@ export function OrderTableModal({ open, onClose, title, icon, iconBg, statuses, 
           )}
         </div>
 
-        {inventoryTrackingKeywords ? (
+        {inventoryStage ? (
           <div className="flex items-center justify-between px-6 py-4 border-t shrink-0">
             <div className="flex items-center gap-4">
               {totalPages > 1 && (
