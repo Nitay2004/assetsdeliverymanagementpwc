@@ -305,7 +305,7 @@ export default async function DashboardPage(props: {
           <h2 className="text-lg font-semibold text-foreground">Forward Shipment</h2>
           {pendingMaterialization > 0 && (
             <span className="text-xs text-amber-700 bg-amber-50 px-2.5 py-1 rounded-full">
-              {pendingMaterialization.toLocaleString()} delivered Excel assets included from Inventory — sync to create orders
+              {pendingMaterialization.toLocaleString()} Excel assets pending sync — sync to create orders
             </span>
           )}
         </div>
