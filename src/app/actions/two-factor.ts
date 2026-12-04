@@ -12,6 +12,7 @@ import {
   generateRecoveryCodes,
   verifyTotp,
 } from "@/lib/two-factor";
+import { recordAuditEvent } from "@/lib/audit-log";
 
 async function assertPassword(userId: string, password: string) {
   const user = await prisma.user.findUnique({
@@ -24,16 +25,24 @@ async function assertPassword(userId: string, password: string) {
 
 // Step 1 of enrolment: mint a secret, stash it encrypted, and hand back the QR
 // the user scans. 2FA stays OFF until the code is confirmed.
-export async function startTwoFactorSetupAction() {
+export async function startTwoFactorSetupAction(formData: FormData) {
   const user = await requireAuth();
 
   // Re-enrolment must go through the disable flow (which requires the current
   // password). Without this guard a stolen session could call this action,
   // overwrite the secret and silently switch 2FA off.
   if (user.twoFactorEnabled) {
-    throw new Error(
-      "Two-factor authentication is already enabled. Disable it with your password before setting it up again."
-    );
+    return {
+      error:
+        "Two-factor authentication is already enabled. Disable it with your password before setting it up again.",
+    };
+  }
+
+  // Enrolling changes an authentication factor, so a stolen session alone must
+  // not be enough to start it.
+  const password = formData.get("password") as string;
+  if (!(await assertPassword(user.id, password ?? ""))) {
+    return { error: "Incorrect password." };
   }
 
   const secret = createTotpSecret();
@@ -91,6 +100,14 @@ export async function confirmTwoFactorSetupAction(formData: FormData) {
     }),
   ]);
 
+  await recordAuditEvent({
+    action: "2fa.enabled",
+    actorUserId: user.id,
+    actorEmail: user.email,
+    targetType: "user",
+    targetId: user.id,
+  });
+
   return { success: true as const, recoveryCodes: codes };
 }
 
@@ -113,6 +130,14 @@ export async function disableTwoFactorAction(formData: FormData) {
     }),
     prisma.twoFactorRecoveryCode.deleteMany({ where: { userId: user.id } }),
   ]);
+
+  await recordAuditEvent({
+    action: "2fa.disabled",
+    actorUserId: user.id,
+    actorEmail: user.email,
+    targetType: "user",
+    targetId: user.id,
+  });
 
   return { success: true as const };
 }
@@ -137,6 +162,14 @@ export async function regenerateRecoveryCodesAction(formData: FormData) {
       data: hashes.map((codeHash) => ({ userId: user.id, codeHash })),
     }),
   ]);
+
+  await recordAuditEvent({
+    action: "2fa.recovery_codes_regenerated",
+    actorUserId: user.id,
+    actorEmail: user.email,
+    targetType: "user",
+    targetId: user.id,
+  });
 
   return { success: true as const, recoveryCodes: codes };
 }

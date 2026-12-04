@@ -14,45 +14,47 @@ import {
   verifyTotp,
 } from "@/lib/two-factor";
 import bcrypt from "bcryptjs";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-
-const loginAttempts = new Map<string, { count: number; resetTime: number }>();
-const twoFactorAttempts = new Map<string, { count: number; resetTime: number }>();
+import { checkRateLimit, resetRateLimit } from "@/lib/rate-limit";
+import { getClientIp } from "@/lib/client-ip";
+import { recordAuditEvent } from "@/lib/audit-log";
 
 const LOGIN_WINDOW = 15 * 60 * 1000;
 const LOGIN_MAX = 5;
+const LOGIN_IP_MAX = 50;
+const LOGIN_EMAIL_MAX = 50;
 // A 6-digit TOTP has a 1-in-a-million chance per guess, so cap attempts tightly.
 const TWO_FACTOR_WINDOW = 10 * 60 * 1000;
 const TWO_FACTOR_MAX = 5;
 
-function registerFailure(map: Map<string, { count: number; resetTime: number }>, key: string, windowMs: number) {
-  const now = Date.now();
-  const entry = map.get(key);
-  if (entry && now < entry.resetTime) entry.count++;
-  else map.set(key, { count: 1, resetTime: now + windowMs });
-}
-
-function isLockedOut(map: Map<string, { count: number; resetTime: number }>, key: string, max: number): boolean {
-  const entry = map.get(key);
-  if (!entry) return false;
-  if (Date.now() > entry.resetTime) {
-    map.delete(key);
+async function allowAttempt(key: string, max: number, windowMs: number): Promise<boolean> {
+  try {
+    return (await checkRateLimit(key, max, windowMs)).allowed;
+  } catch (error) {
+    console.error("[auth] rate limit unavailable", { error });
     return false;
   }
-  return entry.count >= max;
 }
 
 export async function loginAction(formData: FormData) {
-  const email = formData.get("email") as string;
-  const password = formData.get("password") as string;
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const password = String(formData.get("password") ?? "");
 
   if (!email || !password) {
     return { error: "Email and password are required." };
   }
 
-  const now = Date.now();
-  const entry = loginAttempts.get(email);
-  if (entry && now < entry.resetTime && entry.count >= LOGIN_MAX) {
+  const ip = getClientIp(await headers());
+  const [ipAllowed, pairAllowed, emailAllowed] = await Promise.all([
+    allowAttempt(`login-ip:${ip}`, LOGIN_IP_MAX, LOGIN_WINDOW),
+    allowAttempt(`login-pair:${ip}:${email}`, LOGIN_MAX, LOGIN_WINDOW),
+    // A wider per-email budget limits distributed spraying without letting a
+    // single caller lock a known address out after five bad guesses.
+    allowAttempt(`login-email:${email}`, LOGIN_EMAIL_MAX, LOGIN_WINDOW),
+  ]);
+
+  if (!ipAllowed || !pairAllowed || !emailAllowed) {
     return { error: "Too many login attempts. Please try again later." };
   }
 
@@ -61,32 +63,42 @@ export async function loginAction(formData: FormData) {
   });
 
   if (!user) {
-    registerFailure(loginAttempts, email, LOGIN_WINDOW);
+    await recordAuditEvent({ action: "login.failed", actorEmail: email, metadata: { reason: "unknown_account" } });
     return { error: "Invalid email or password." };
-  }
-
-  if (user.isActive === false) {
-    return { error: "Your account is disabled. Please contact the administrator." };
   }
 
   const isValidPassword = await bcrypt.compare(password, user.passwordHash);
 
-  if (!isValidPassword) {
-    registerFailure(loginAttempts, email, LOGIN_WINDOW);
+  // Disabled accounts use the same message after a password check so the login
+  // endpoint does not reveal account status to someone who only knows the email.
+  if (!isValidPassword || user.isActive === false) {
+    await recordAuditEvent({
+      action: "login.failed",
+      actorUserId: user.id,
+      actorEmail: email,
+      metadata: { reason: isValidPassword ? "disabled" : "bad_password" },
+    });
     return { error: "Invalid email or password." };
   }
-
-  loginAttempts.delete(email);
 
   // Password is correct but a second factor is required: hand off to the OTP
   // step instead of creating a session.
   if (user.twoFactorEnabled && user.twoFactorSecret) {
-    twoFactorAttempts.delete(user.id);
+    await resetRateLimit(`login-pair:${ip}:${email}`, LOGIN_WINDOW);
+    await resetRateLimit(`login-email:${email}`, LOGIN_WINDOW);
     await setPendingTwoFactor(user.id);
     return { needsTwoFactor: true, email: user.email };
   }
 
+  await resetRateLimit(`login-pair:${ip}:${email}`, LOGIN_WINDOW);
+  await resetRateLimit(`login-email:${email}`, LOGIN_WINDOW);
   await createSession(user.id);
+  await recordAuditEvent({
+    action: "login.succeeded",
+    actorUserId: user.id,
+    actorEmail: user.email,
+    metadata: { twoFactor: false },
+  });
   redirect("/dashboard");
 }
 
@@ -99,7 +111,8 @@ export async function verifyTwoFactorAction(formData: FormData) {
     return { error: "Your sign-in attempt expired. Please enter your password again." };
   }
 
-  if (isLockedOut(twoFactorAttempts, userId, TWO_FACTOR_MAX)) {
+  const ip = getClientIp(await headers());
+  if (!(await allowAttempt(`2fa:${userId}:${ip}`, TWO_FACTOR_MAX, TWO_FACTOR_WINDOW))) {
     await clearPendingTwoFactor();
     return { error: "Too many verification attempts. Please sign in again." };
   }
@@ -115,7 +128,12 @@ export async function verifyTwoFactorAction(formData: FormData) {
 
   if (useRecoveryCode) {
     if (!isRecoveryCodeShaped(code)) {
-      registerFailure(twoFactorAttempts, userId, TWO_FACTOR_WINDOW);
+      await recordAuditEvent({
+        action: "login.2fa_failed",
+        actorUserId: user.id,
+        actorEmail: user.email,
+        metadata: { method: "recovery_code" },
+      });
       return { error: "That recovery code is not valid." };
     }
 
@@ -124,7 +142,12 @@ export async function verifyTwoFactorAction(formData: FormData) {
     });
 
     if (!stored) {
-      registerFailure(twoFactorAttempts, userId, TWO_FACTOR_WINDOW);
+      await recordAuditEvent({
+        action: "login.2fa_failed",
+        actorUserId: user.id,
+        actorEmail: user.email,
+        metadata: { method: "recovery_code" },
+      });
       return { error: "That recovery code is not valid." };
     }
 
@@ -133,7 +156,14 @@ export async function verifyTwoFactorAction(formData: FormData) {
 
     const remaining = await prisma.twoFactorRecoveryCode.count({ where: { userId: user.id } });
     await clearPendingTwoFactor();
+    await resetRateLimit(`2fa:${user.id}:${ip}`, TWO_FACTOR_WINDOW);
     await createSession(user.id);
+    await recordAuditEvent({
+      action: "login.succeeded",
+      actorUserId: user.id,
+      actorEmail: user.email,
+      metadata: { twoFactor: true, method: "recovery_code", recoveryCodesRemaining: remaining },
+    });
     redirect(`/dashboard${remaining <= 2 ? "?recovery=low" : ""}`);
   }
 
@@ -151,7 +181,12 @@ export async function verifyTwoFactorAction(formData: FormData) {
   }
 
   if (!verified.ok) {
-    registerFailure(twoFactorAttempts, userId, TWO_FACTOR_WINDOW);
+    await recordAuditEvent({
+      action: "login.2fa_failed",
+      actorUserId: user.id,
+      actorEmail: user.email,
+      metadata: { method: "totp", reason: verified.reason },
+    });
     if (verified.reason === "replayed") {
       return { error: "That code was already used. Wait for the next code." };
     }
@@ -165,7 +200,14 @@ export async function verifyTwoFactorAction(formData: FormData) {
   });
 
   await clearPendingTwoFactor();
+  await resetRateLimit(`2fa:${user.id}:${ip}`, TWO_FACTOR_WINDOW);
   await createSession(user.id);
+  await recordAuditEvent({
+    action: "login.succeeded",
+    actorUserId: user.id,
+    actorEmail: user.email,
+    metadata: { twoFactor: true, method: "totp" },
+  });
   redirect("/dashboard");
 }
 

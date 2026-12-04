@@ -221,9 +221,35 @@ function detectExtension(buffer: Buffer, contentType: string | null): PafexPod["
 }
 
 /** `pod_image` points at Pafex's download_file proxy, which is public. */
+function assertAllowedPodUrl(raw: string): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error("Pafex POD URL is malformed");
+  }
+
+  if (url.protocol !== "https:") {
+    throw new Error("Pafex POD URL must use HTTPS");
+  }
+  if (url.username || url.password) {
+    throw new Error("Pafex POD URL must not contain credentials");
+  }
+
+  const allowedHosts = new Set(["pafexnew.itdservices.in"]);
+  if (!allowedHosts.has(url.hostname.toLowerCase())) {
+    throw new Error("Pafex POD URL points at an unexpected host");
+  }
+
+  return url;
+}
+
 export async function downloadPod(podImageUrl: string): Promise<PafexPod> {
-  const res = await fetch(podImageUrl, {
+  const safeUrl = assertAllowedPodUrl(podImageUrl);
+  const res = await fetch(safeUrl, {
     cache: "no-store",
+    // A redirect could escape the allowlist and reach an internal address.
+    redirect: "error",
     signal: AbortSignal.timeout(POD_TIMEOUT_MS),
   });
 

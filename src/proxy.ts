@@ -4,8 +4,9 @@ import crypto from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { resolveModuleFromPath, canViewModule } from '@/lib/permissions';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { getClientIp } from '@/lib/client-ip';
+import { getSessionCookieCandidates } from '@/lib/session-cookie';
 
-const SESSION_COOKIE_NAME = 'devit_session';
 const ABSOLUTE_TIMEOUT_MS = 8 * 60 * 60 * 1000; // 8 hours absolute maximum
 
 // The only API route that must work without a session: it exists to clear a
@@ -13,24 +14,25 @@ const ABSOLUTE_TIMEOUT_MS = 8 * 60 * 60 * 1000; // 8 hours absolute maximum
 // else under /api/ is authenticated here before the route handler runs.
 const PUBLIC_API_ROUTES = new Set(['/api/auth/clear-session']);
 
-function getClientIp(req: NextRequest): string {
-  const xfwd = req.headers.get("x-forwarded-for");
-  if (xfwd) {
-    const first = xfwd.split(",")[0]?.trim();
-    if (first) return first;
-  }
-  const xreal = req.headers.get("x-real-ip")?.trim();
-  if (xreal) return xreal;
-  return "unknown";
-}
-
 const UPLOAD_WINDOW = 60 * 1000;
 const UPLOAD_MAX = 10;
 const GENERAL_WINDOW = 60 * 1000;
 const GENERAL_MAX = 120;
+const ACTION_WINDOW = 60 * 1000;
+const ACTION_MAX = 240;
+
+function getSessionToken(req: NextRequest): string | undefined {
+  for (const name of getSessionCookieCandidates()) {
+    const value = req.cookies.get(name)?.value;
+    if (value) return value;
+  }
+  return undefined;
+}
 
 function deleteCookie(response: NextResponse) {
-  response.cookies.delete(SESSION_COOKIE_NAME);
+  for (const name of getSessionCookieCandidates()) {
+    response.cookies.delete(name);
+  }
   return response;
 }
 
@@ -72,7 +74,7 @@ async function loadValidSession(sessionToken?: string): Promise<SessionAuth | nu
 }
 
 export async function proxy(request: NextRequest) {
-  const ip = getClientIp(request);
+  const ip = getClientIp(request.headers);
   const pathname = request.nextUrl.pathname;
   const isApiRoute = pathname.startsWith("/api/");
 
@@ -106,7 +108,7 @@ export async function proxy(request: NextRequest) {
     // Route handlers still perform their own module-permission checks; this is
     // the authentication boundary that used to be missing entirely for /api/.
     if (!PUBLIC_API_ROUTES.has(pathname)) {
-      const session = await loadValidSession(request.cookies.get(SESSION_COOKIE_NAME)?.value);
+      const session = await loadValidSession(getSessionToken(request));
       if (!session) {
         return deleteCookie(
           NextResponse.json(
@@ -120,7 +122,28 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const sessionToken = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+  // Server Actions are POSTs to page routes, not /api/*, so the API limiter
+  // above never saw them. Limit the Next-Action transport by client IP; the
+  // login action also has its own account/IP limiter in auth.ts.
+  if (request.method === "POST" && request.headers.get("next-action")) {
+    let decision;
+    try {
+      decision = await checkRateLimit(`action:${ip}`, ACTION_MAX, ACTION_WINDOW);
+    } catch {
+      return NextResponse.json(
+        { error: "Service temporarily unavailable." },
+        { status: 503, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    if (!decision.allowed) {
+      return NextResponse.json(
+        { error: "Too many requests. Try again later." },
+        { status: 429, headers: { "Retry-After": String(decision.retryAfterSeconds), "Cache-Control": "no-store" } }
+      );
+    }
+  }
+
+  const sessionToken = getSessionToken(request);
   const isLoginPage = pathname === "/";
 
   if (!sessionToken) {

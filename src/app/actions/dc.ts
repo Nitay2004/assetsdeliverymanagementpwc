@@ -2,7 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { getSession, requireAuth } from "@/lib/auth";
-import { requirePermission } from "@/lib/permissions";
+import { requireAnyModuleView, requirePermission } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { syncOrderTrackingStatus } from "@/lib/order-sync";
 import { syncOrderDocumentsToInventory } from "@/lib/document-sync";
@@ -47,7 +47,8 @@ function numberToWords(num: number): string {
 }
 
 export async function getNextDcNumber(): Promise<string> {
-  await requireAuth();
+  const user = await requireAuth();
+  requirePermission(user, "finance", "canView");
   const now = new Date();
   const year = now.getFullYear();
   const month = now.getMonth() + 1;
@@ -70,7 +71,8 @@ export async function getNextDcNumber(): Promise<string> {
 }
 
 export async function getWarehouses() {
-  await requireAuth();
+  const user = await requireAuth();
+  requireAnyModuleView(user, ["finance", "warehouse", "logistics", "reverse-pickup"]);
   return prisma.warehouse.findMany({ orderBy: { name: "asc" } });
 }
 
@@ -391,7 +393,8 @@ export async function generateDC(orderId: string, data: DcFormData) {
   };
 }
 export async function getDC(dcId: string) {
-  await requireAuth();
+  const user = await requireAuth();
+  requireAnyModuleView(user, ["finance", "logistics", "reverse-pickup"]);
   const dc = await prisma.deliveryChallan.findUnique({
     where: { id: dcId },
     include: {
@@ -424,7 +427,8 @@ export async function getDC(dcId: string) {
 }
 
 export async function getDCsByOrder(orderId: string) {
-  await requireAuth();
+  const user = await requireAuth();
+  requireAnyModuleView(user, ["finance", "logistics", "reverse-pickup"]);
   const dcs = await prisma.deliveryChallan.findMany({
     where: { orderId },
     include: { items: true },
@@ -519,7 +523,8 @@ async function lookupProductGstRate(partNo?: string | null, modelName?: string |
 }
 
 export async function getReversePickupForDc(rpId: string) {
-  await requireAuth();
+  const user = await requireAuth();
+  requireAnyModuleView(user, ["reverse-pickup", "finance"]);
   const rp = await prisma.reversePickupRequest.findUnique({
     where: { id: rpId },
   });
@@ -786,7 +791,8 @@ export async function updateDcDocket(docketId: string, docketNumber: string) {
 // ─── Dispatched Through Dropdown ───
 
 export async function getDispatchedThroughOptions() {
-  await requireAuth();
+  const user = await requireAuth();
+  requirePermission(user, "finance", "canView");
   const options = await prisma.dropdownOption.findMany({
     where: { category: "dispatchedThrough" },
     orderBy: { value: "asc" },
@@ -813,7 +819,8 @@ export async function deleteDispatchedThroughOption(id: string) {
 // ─── Bill To Location Dropdown ───
 
 export async function getBillToLocationOptions() {
-  await requireAuth();
+  const user = await requireAuth();
+  requirePermission(user, "finance", "canView");
   const options = await prisma.dropdownOption.findMany({
     where: { category: "billToLocation" },
     orderBy: { value: "asc" },
@@ -838,7 +845,8 @@ export async function deleteBillToLocationOption(id: string) {
 }
 
 export async function getOrderForDc(orderId: string) {
-  await requireAuth();
+  const user = await requireAuth();
+  requireAnyModuleView(user, ["finance", "logistics", "reverse-pickup"]);
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     include: {

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
+import { canModuleAction } from "@/lib/permissions";
 import { parse } from "csv-parse/sync";
 import * as XLSX from "xlsx";
 import { revalidatePath } from "next/cache";
@@ -208,7 +209,7 @@ interface RowData {
 
 export async function POST(request: Request) {
   const user = await getSession();
-  if (!user || (user.role !== "ADMIN" && user.role !== "PROVISIONING")) {
+  if (!user || !canModuleAction(user.permissions, user.role, "provisioning", "canCreate")) {
     return NextResponse.json(
       { success: false, error: "Unauthorized." },
       { status: 401 }

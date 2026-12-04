@@ -1,8 +1,9 @@
 import { cookies } from "next/headers";
 import { prisma } from "./prisma";
 import crypto from "crypto";
+import { getSessionCookieCandidates, getSessionCookieName, isSecureSessionCookie } from "./session-cookie";
 
-const SESSION_COOKIE_NAME = "devit_session";
+const SESSION_COOKIE_NAME = getSessionCookieName();
 // Short-lived signed cookie that marks "password already checked, waiting on the
 // second factor". It never authorises anything on its own — only carries a user
 // id to the TOTP verification step, and expires in 5 minutes.
@@ -20,6 +21,10 @@ const SLIDE_RENEW_MS = 5 * 60 * 1000;
 const SECURE_COOKIE = process.env.SESSION_COOKIE_SECURE === "true";
 
 export async function createSession(userId: string) {
+  if (process.env.DEPLOY_ENV === "production" && !isSecureSessionCookie()) {
+    throw new Error("SESSION_COOKIE_SECURE must be true when DEPLOY_ENV=production");
+  }
+
   // Generate a random token
   const token = crypto.randomBytes(32).toString("hex");
   
@@ -49,7 +54,11 @@ export async function createSession(userId: string) {
 
 export async function destroySession() {
   const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  let token: string | undefined;
+  for (const name of getSessionCookieCandidates()) {
+    token = cookieStore.get(name)?.value;
+    if (token) break;
+  }
 
   if (token) {
     const hash = crypto.createHash("sha256").update(token).digest("hex");
@@ -58,12 +67,18 @@ export async function destroySession() {
     });
   }
 
-  cookieStore.delete(SESSION_COOKIE_NAME);
+  for (const name of getSessionCookieCandidates()) {
+    cookieStore.delete(name);
+  }
 }
 
 export async function getSession() {
   const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  let token: string | undefined;
+  for (const name of getSessionCookieCandidates()) {
+    token = cookieStore.get(name)?.value;
+    if (token) break;
+  }
 
   if (!token) return null;
 

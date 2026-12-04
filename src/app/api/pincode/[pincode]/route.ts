@@ -17,7 +17,13 @@ export async function GET(
   }
 
   try {
-    const res = await fetch(`https://api.postalpincode.in/pincode/${pincode}`);
+    const res = await fetch(`https://api.postalpincode.in/pincode/${pincode}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) {
+      return NextResponse.json({ error: "Failed to fetch" }, { status: 502 });
+    }
     const data = await res.json();
 
     if (!data || !Array.isArray(data) || data[0]?.Status !== "Success") {
@@ -29,11 +35,14 @@ export async function GET(
       return NextResponse.json({ error: "No data found" }, { status: 404 });
     }
 
-    return NextResponse.json({
-      city: postOffice.District,
-      state: postOffice.State,
-    });
+    return NextResponse.json(
+      {
+        city: postOffice.District,
+        state: postOffice.State,
+      },
+      { headers: { "Cache-Control": "private, max-age=86400" } }
+    );
   } catch {
-    return NextResponse.json({ error: "Failed to fetch" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to fetch" }, { status: 504 });
   }
 }

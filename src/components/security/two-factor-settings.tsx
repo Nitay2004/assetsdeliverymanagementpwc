@@ -23,7 +23,7 @@ import {
 } from "@/app/actions/two-factor";
 import { cn } from "@/lib/utils";
 
-type PasswordPrompt = "disable" | "regenerate" | null;
+type PasswordPrompt = "setup" | "disable" | "regenerate" | null;
 
 export function TwoFactorSettings({
   enabled,
@@ -42,16 +42,6 @@ export function TwoFactorSettings({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-
-  const handleStart = async () => {
-    setLoading(true);
-    setError(null);
-    const result = await startTwoFactorSetupAction();
-    setQrDataUrl(result.qrDataUrl);
-    setSecret(result.secret);
-    setEnrolling(true);
-    setLoading(false);
-  };
 
   const handleConfirm = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -83,6 +73,21 @@ export function TwoFactorSettings({
     setError(null);
 
     const formData = new FormData(e.currentTarget);
+
+    if (passwordPrompt === "setup") {
+      const result = await startTwoFactorSetupAction(formData);
+      if ("error" in result) {
+        setError(result.error ?? "Could not start two-factor setup.");
+        setLoading(false);
+        return;
+      }
+      setQrDataUrl(result.qrDataUrl);
+      setSecret(result.secret);
+      setEnrolling(true);
+      setPasswordPrompt(null);
+      setLoading(false);
+      return;
+    }
 
     if (passwordPrompt === "disable") {
       const result = await disableTwoFactorAction(formData);
@@ -309,7 +314,9 @@ export function TwoFactorSettings({
         <form onSubmit={handlePasswordAction} className="p-5 rounded-xl glass shadow-sm space-y-4">
           <p className="text-sm font-semibold text-foreground flex items-center gap-2">
             <KeyRound className="size-4" />
-            {passwordPrompt === "disable"
+            {passwordPrompt === "setup"
+              ? "Confirm your password to set up two-factor authentication"
+              : passwordPrompt === "disable"
               ? "Confirm your password to turn 2FA off"
               : "Confirm your password to generate new recovery codes"}
           </p>
@@ -367,7 +374,7 @@ export function TwoFactorSettings({
               </Button>
             </>
           ) : (
-            <Button type="button" onClick={handleStart} disabled={loading}>
+            <Button type="button" onClick={() => setPasswordPrompt("setup")} disabled={loading}>
               {loading ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
               Set up two-factor authentication
             </Button>

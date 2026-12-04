@@ -2,12 +2,13 @@
 
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
-import { requirePermission } from "@/lib/permissions";
+import { requireAnyModuleView, requirePermission } from "@/lib/permissions";
 import { deployedStatus } from "@/lib/inventory-status";
 import { revalidatePath } from "next/cache";
 
 export async function hasPriorDelivery(itemId: string, serialNumber: string): Promise<boolean> {
-  await requireAuth();
+  const user = await requireAuth();
+  requireAnyModuleView(user, ["inventory", "warehouse", "provisioning", "reverse-pickup"]);
   const [item, fromAssignment, fromAsset, fromDeliveryRecord] = await Promise.all([
     prisma.inventoryItem.findUnique({
       where: { id: itemId },

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
+import { canViewModule } from "@/lib/permissions";
 import * as XLSX from "xlsx";
 
 const ORDER_STATUS_LABELS: Record<string, string> = {
@@ -123,9 +124,17 @@ interface CaseRow {
 
 export async function GET() {
   const user = await getSession();
-  if (!user || user.role !== "ADMIN") {
+  if (
+    !user ||
+    !(
+      canViewModule(user.permissions, user.role, "inventory") ||
+      canViewModule(user.permissions, user.role, "finance") ||
+      canViewModule(user.permissions, user.role, "logistics") ||
+      canViewModule(user.permissions, user.role, "reverse-pickup")
+    )
+  ) {
     return NextResponse.json(
-      { success: false, error: "Unauthorized. Admin access required." },
+      { success: false, error: "Unauthorized." },
       { status: 401 }
     );
   }

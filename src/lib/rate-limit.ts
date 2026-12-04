@@ -55,3 +55,16 @@ export async function checkRateLimit(
     ),
   };
 }
+
+// Clears the current window for a key. Used after a successful login so a
+// legitimate user's earlier failures do not consume their budget for the rest
+// of the window (the failure counter is otherwise shared by successful logins).
+export async function resetRateLimit(key: string, windowMs: number): Promise<void> {
+  const now = Date.now();
+  const bucketStart = Math.floor(now / windowMs) * windowMs;
+  const bucketKey = `${key}:${windowMs}:${bucketStart}`;
+  await prisma.$executeRawUnsafe(
+    `DELETE FROM "rate_limit_counters" WHERE "key" = $1`,
+    bucketKey,
+  );
+}

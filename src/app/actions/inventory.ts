@@ -3,7 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { getSession, requireAuth } from "@/lib/auth";
-import { requirePermission } from "@/lib/permissions";
+import { requireAnyModuleView, requirePermission } from "@/lib/permissions";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { syncOrderTrackingStatus } from "@/lib/order-sync";
@@ -552,7 +552,15 @@ export async function cancelItemAssignment(id: string) {
 }
 
 export async function getDistinctFieldValues() {
-  await requireAuth();
+  const user = await requireAuth();
+  requireAnyModuleView(user, [
+    "inventory",
+    "warehouse",
+    "provisioning",
+    "finance",
+    "logistics",
+    "reverse-pickup",
+  ]);
   const options = await prisma.dropdownOption.findMany({
     orderBy: { value: "asc" },
   });
@@ -570,7 +578,8 @@ export async function getDistinctFieldValues() {
 }
 
 export async function checkSerialNumber(serialNumber: string) {
-  await requireAuth();
+  const user = await requireAuth();
+  requireAnyModuleView(user, ["inventory", "warehouse", "provisioning"]);
   if (!serialNumber.trim()) return { exists: false };
   const item = await prisma.inventoryItem.findUnique({
     where: { serialNumber: serialNumber.trim() },

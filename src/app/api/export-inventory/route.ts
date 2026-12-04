@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
+import { canViewModule } from "@/lib/permissions";
 import { formatTime24 } from "@/lib/time-format";
 import * as XLSX from "xlsx";
 
@@ -125,9 +126,9 @@ function getVal(obj: any, field: string): unknown {
 
 export async function GET() {
   const user = await getSession();
-  if (!user || user.role !== "ADMIN") {
+  if (!user || !canViewModule(user.permissions, user.role, "inventory")) {
     return NextResponse.json(
-      { success: false, error: "Unauthorized. Admin access required." },
+      { success: false, error: "Unauthorized." },
       { status: 401 }
     );
   }

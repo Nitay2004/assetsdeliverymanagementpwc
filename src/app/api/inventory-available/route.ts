@@ -1,10 +1,18 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
+import { canViewModule } from "@/lib/permissions";
 
 export async function GET() {
   const user = await getSession();
-  if (!user || user.role !== "ADMIN") {
+  if (
+    !user ||
+    !(
+      canViewModule(user.permissions, user.role, "inventory") ||
+      canViewModule(user.permissions, user.role, "warehouse") ||
+      canViewModule(user.permissions, user.role, "provisioning")
+    )
+  ) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

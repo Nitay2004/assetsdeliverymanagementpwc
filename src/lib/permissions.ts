@@ -155,3 +155,13 @@ export function requirePermission(
     throw new Error("Permission denied");
   }
 }
+
+export function requireAnyModuleView(
+  user: { permissions: unknown; role: string } | null,
+  moduleIds: ModuleId[]
+): void {
+  if (!user) throw new Error("Unauthorized");
+  if (!moduleIds.some((moduleId) => canViewModule(user.permissions, user.role, moduleId))) {
+    throw new Error("Permission denied");
+  }
+}

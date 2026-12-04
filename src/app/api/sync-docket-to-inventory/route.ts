@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
-import { canViewModule } from "@/lib/permissions";
+import { canModuleAction } from "@/lib/permissions";
 
-export async function GET(request: Request) {
+export async function POST(request: Request) {
   const user = await getSession();
   if (!user) {
     return NextResponse.json(
@@ -11,16 +11,32 @@ export async function GET(request: Request) {
       { status: 401 }
     );
   }
-  if (!canViewModule(user.permissions, user.role, "logistics")) {
+  if (!canModuleAction(user.permissions, user.role, "logistics", "canEdit")) {
     return NextResponse.json(
       { success: false, error: "Forbidden." },
       { status: 403 }
     );
   }
 
+  // This used to be a GET that wrote to the database, which meant a link or a
+  // prefetch could mutate inventory. It is a POST now; the identifiers may be
+  // sent as a JSON body or as query parameters.
   const { searchParams } = new URL(request.url);
-  const docketId = searchParams.get("docketId");
-  const orderId = searchParams.get("orderId");
+  let docketId = searchParams.get("docketId");
+  let orderId = searchParams.get("orderId");
+
+  if (!docketId && !orderId) {
+    try {
+      const body = (await request.json()) as {
+        docketId?: string;
+        orderId?: string;
+      };
+      docketId = body.docketId ?? null;
+      orderId = body.orderId ?? null;
+    } catch {
+      // Fall through to the validation error below.
+    }
+  }
 
   if (!docketId && !orderId) {
     return NextResponse.json(
@@ -44,9 +60,9 @@ export async function GET(request: Request) {
           },
         },
       });
-    } else if (orderId) {
+    } else {
       dockets = await prisma.docket.findMany({
-        where: { orderId },
+        where: { orderId: orderId ?? undefined },
         include: {
           order: {
             include: {

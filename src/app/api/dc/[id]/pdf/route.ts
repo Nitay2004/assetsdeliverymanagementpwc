@@ -1,12 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
+import { canViewModule } from "@/lib/permissions";
 import { generateDcPdf } from "@/lib/dc-pdf";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const user = await getSession();
-  if (!user || (user.role !== "ADMIN" && user.role !== "FINANCE")) {
+  if (
+    !user ||
+    !(
+      canViewModule(user.permissions, user.role, "finance") ||
+      canViewModule(user.permissions, user.role, "logistics")
+    )
+  ) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

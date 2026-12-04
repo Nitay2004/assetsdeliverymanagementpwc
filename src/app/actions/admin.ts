@@ -13,6 +13,8 @@ import {
   type ModulePermission,
   type Permissions,
 } from "@/lib/permissions";
+import { validatePassword } from "@/lib/password-policy";
+import { recordAuditEvent } from "@/lib/audit-log";
 
 async function requireAdmin() {
   const user = await getSession();
@@ -115,15 +117,19 @@ export async function getUsers() {
 }
 
 export async function createUser(formData: FormData) {
-  await requireAdmin();
+  const currentUser = await requireAdmin();
 
-  const email = formData.get("email") as string;
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const name = formData.get("name") as string;
   const password = formData.get("password") as string;
   const role = formData.get("role") as string;
 
   if (!email || !password) {
     return { success: false, error: "Email and password are required." };
+  }
+  const passwordError = validatePassword(password);
+  if (passwordError) {
+    return { success: false, error: passwordError };
   }
   const validRoles = Object.values(UserRole);
   if (role && !validRoles.includes(role as UserRole)) {
@@ -149,6 +155,14 @@ export async function createUser(formData: FormData) {
   });
 
   revalidatePath("/dashboard/admin/users");
+  await recordAuditEvent({
+    action: "admin.user_created",
+    actorUserId: currentUser.id,
+    actorEmail: currentUser.email,
+    targetType: "user",
+    targetId: user.id,
+    metadata: { email: user.email, role: user.role },
+  });
   // Never return the password hash to the client.
   return { success: true, user: { id: user.id, email: user.email, role: user.role } };
 }
@@ -197,6 +211,10 @@ export async function updateUser(userId: string, formData: FormData) {
   };
 
   if (password) {
+    const passwordError = validatePassword(password);
+    if (passwordError) {
+      return { success: false, error: passwordError };
+    }
     updateData.passwordHash = await bcrypt.hash(password, 10);
   }
 
@@ -207,6 +225,21 @@ export async function updateUser(userId: string, formData: FormData) {
   await prisma.user.update({
     where: { id: userId },
     data: updateData,
+  });
+
+  await recordAuditEvent({
+    action: "admin.user_updated",
+    actorUserId: currentUser.id,
+    actorEmail: currentUser.email,
+    targetType: "user",
+    targetId: userId,
+    metadata: {
+      email: existing.email,
+      role: nextRole,
+      roleChanged,
+      passwordReset: Boolean(password),
+      isActive,
+    },
   });
 
   // Security: password change, role change or disabling an account must end
@@ -248,6 +281,13 @@ export async function updateUserPermissions(userId: string, permissions: Permiss
   }
 
   revalidatePath("/dashboard/admin/users");
+  await recordAuditEvent({
+    action: "admin.permissions_updated",
+    actorUserId: currentUser.id,
+    actorEmail: currentUser.email,
+    targetType: "user",
+    targetId: userId,
+  });
   return { success: true };
 }
 
@@ -269,6 +309,14 @@ export async function deleteUser(userId: string) {
   }
 
   await prisma.user.delete({ where: { id: userId } });
+  await recordAuditEvent({
+    action: "admin.user_deleted",
+    actorUserId: currentUser.id,
+    actorEmail: currentUser.email,
+    targetType: "user",
+    targetId: userId,
+    metadata: { email: target.email, role: target.role },
+  });
   revalidatePath("/dashboard/admin/users");
   return { success: true };
 }
@@ -302,6 +350,14 @@ export async function toggleUserStatus(userId: string) {
   }
 
   revalidatePath("/dashboard/admin/users");
+  await recordAuditEvent({
+    action: "admin.user_status_toggled",
+    actorUserId: currentUser.id,
+    actorEmail: currentUser.email,
+    targetType: "user",
+    targetId: userId,
+    metadata: { email: updated.email, isActive: updated.isActive },
+  });
   return { success: true };
 }
 
@@ -321,5 +377,13 @@ export async function resetUserPermissions(userId: string) {
   }
 
   revalidatePath("/dashboard/admin/users");
+  await recordAuditEvent({
+    action: "admin.permissions_reset",
+    actorUserId: currentUser.id,
+    actorEmail: currentUser.email,
+    targetType: "user",
+    targetId: userId,
+    metadata: { email: user.email, role: user.role },
+  });
   return { success: true };
 }

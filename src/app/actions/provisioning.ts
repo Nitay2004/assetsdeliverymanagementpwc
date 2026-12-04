@@ -2,7 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { getSession, requireAuth } from "@/lib/auth";
-import { requirePermission } from "@/lib/permissions";
+import { requireAnyModuleView, requirePermission } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { ASSET_STATUS } from "@/lib/asset-status";
 import { syncOrderTrackingStatus } from "@/lib/order-sync";
@@ -72,7 +72,8 @@ export async function advanceOrderToProvisioning(
 }
 
 export async function getOrderInventoryLocations(orderId: string) {
-  await requireAuth();
+  const user = await requireAuth();
+  requireAnyModuleView(user, ["provisioning"]);
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     include: {
@@ -99,7 +100,8 @@ export async function getOrderInventoryLocations(orderId: string) {
 }
 
 export async function getProvisioningDropdowns() {
-  await requireAuth();
+  const user = await requireAuth();
+  requireAnyModuleView(user, ["provisioning"]);
   const options = await prisma.dropdownOption.findMany({
     where: {
       category: { in: ["warehouseLocation", "provisioningLocation", "engineerName"] },

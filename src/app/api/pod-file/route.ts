@@ -32,9 +32,14 @@ export async function GET(req: NextRequest) {
   try {
     const buffer = await readFileBytes(filePath);
     const ext = filePath.split(".").pop()?.toLowerCase() ?? "";
+    const baseName = (filePath.split(/[\\/]/).pop() ?? "pod").replace(/[^A-Za-z0-9._-]/g, "_");
     return new NextResponse(new Uint8Array(buffer), {
       headers: {
         "Content-Type": CONTENT_TYPES[ext] ?? "application/octet-stream",
+        // Never render an uploaded file inline: force a download so a crafted
+        // PDF/image cannot execute content in the app's origin.
+        "Content-Disposition": `attachment; filename="${baseName}"`,
+        "X-Content-Type-Options": "nosniff",
         "Cache-Control": "private, max-age=3600",
       },
     });

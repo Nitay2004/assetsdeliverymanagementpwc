@@ -2,7 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { getSession, requireAuth } from "@/lib/auth";
-import { requirePermission, canModuleAction } from "@/lib/permissions";
+import { requireAnyModuleView, requirePermission, canModuleAction } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { hasPriorDelivery, markItemAllocated } from "@/app/actions/assignment";
 import { calculateExpectedDeliveryDate, normalizeOdaLocation } from "@/lib/location-utils";
@@ -269,7 +269,8 @@ export async function assignQcEngineer(
 }
 
 export async function getQcDropdowns() {
-  await requireAuth();
+  const user = await requireAuth();
+  requireAnyModuleView(user, ["warehouse", "provisioning"]);
   const options = await prisma.dropdownOption.findMany({
     where: {
       category: { in: ["warehouseLocation", "engineerName"] },
@@ -310,7 +311,8 @@ export async function deleteQcDropdownOption(id: string) {
 }
 
 export async function getQcItemLocations(itemId: string) {
-  await requireAuth();
+  const user = await requireAuth();
+  requireAnyModuleView(user, ["warehouse", "provisioning"]);
   const item = await prisma.inventoryItem.findUnique({
     where: { id: itemId },
     select: { invoicingWarehouse: true, qcLocation: true },

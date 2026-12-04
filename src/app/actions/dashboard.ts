@@ -2,6 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
+import { requireAnyModuleView } from "@/lib/permissions";
 import {
   DASHBOARD_STAGE_WHERE,
   type DashboardInventoryStage,
@@ -27,7 +28,17 @@ export async function getOrdersByStatus(
   limit: number = 50,
   dateRange?: DashboardDateRange
 ): Promise<{ orders: TableOrderData[]; total: number }> {
-  await requireAuth();
+  const user = await requireAuth();
+  // The dashboard itself is gated on inventory view, so inventory must stay in
+  // this list or an inventory-only account could open a card but not its table.
+  requireAnyModuleView(user, [
+    "inventory",
+    "assigned-assets",
+    "warehouse",
+    "provisioning",
+    "finance",
+    "logistics",
+  ]);
   const skip = (page - 1) * limit;
   const createdAt = dashboardCreatedAt(dateRange);
   const where: Prisma.OrderWhereInput = {
@@ -84,7 +95,8 @@ export async function getReversePickupsByStatus(
   limit: number = 50,
   options?: { dateRange?: DashboardDateRange; sla?: string | null }
 ): Promise<{ items: TableReverseData[]; total: number }> {
-  await requireAuth();
+  const user = await requireAuth();
+  requireAnyModuleView(user, ["reverse-pickup"]);
   const skip = (page - 1) * limit;
   const createdAt = dashboardCreatedAt(options?.dateRange);
   const where: Prisma.ReversePickupRequestWhereInput = {
@@ -125,7 +137,8 @@ export async function getCancelledReversePickups(
   limit: number = 50,
   dateRange?: DashboardDateRange
 ): Promise<{ items: TableReverseData[]; total: number }> {
-  await requireAuth();
+  const user = await requireAuth();
+  requireAnyModuleView(user, ["reverse-pickup"]);
   const skip = (page - 1) * limit;
   const createdAt = dashboardCreatedAt(dateRange);
   // Same predicate the "Pick-ups Cancelled" card count uses.
@@ -174,7 +187,8 @@ export async function getInventoryBySlaStatus(
   limit: number = 50,
   dateRange?: DashboardDateRange
 ): Promise<{ items: TableInventoryData[]; total: number }> {
-  await requireAuth();
+  const user = await requireAuth();
+  requireAnyModuleView(user, ["inventory"]);
   const skip = (page - 1) * limit;
   const createdAt = dashboardCreatedAt(dateRange);
   const where: Prisma.InventoryItemWhereInput = {
@@ -220,7 +234,8 @@ export async function getInventoryByStatus(
   limit: number = 50,
   dateRange?: DashboardDateRange
 ): Promise<{ items: TableInventoryStatusData[]; total: number }> {
-  await requireAuth();
+  const user = await requireAuth();
+  requireAnyModuleView(user, ["inventory"]);
   const skip = (page - 1) * limit;
   const statusFilter: InventoryStatus = status as InventoryStatus;
   const createdAt = dashboardCreatedAt(dateRange);
@@ -271,7 +286,8 @@ export async function getInventoryItemsByStage(
   limit: number = 50,
   dateRange?: DashboardDateRange
 ): Promise<{ items: TableInventoryDeliveryData[]; total: number }> {
-  await requireAuth();
+  const user = await requireAuth();
+  requireAnyModuleView(user, ["inventory"]);
   const skip = (page - 1) * limit;
 
   // Reuse the exact predicates the card counts come from. Otherwise the modal's
