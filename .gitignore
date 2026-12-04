@@ -67,6 +67,8 @@ vitest.config.ts
 # deploy archives
 /project.tgz
 *.tgz
+# Vendored dependency tarballs must be committed so Docker builds work offline
+!vendor/*.tgz
 
 
 # Ignore vscode AI rules
