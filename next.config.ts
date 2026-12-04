@@ -2,6 +2,11 @@ import path from "node:path";
 import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV !== "production";
+// Only opt in when the deployment actually terminates TLS. On an HTTP origin
+// (staging at http://10.199.206.100:8001) this directive makes the browser
+// rewrite same-origin requests to https://, which breaks the Next Image
+// optimiser and Server Action POSTs with ERR_SSL_PROTOCOL_ERROR.
+const upgradeInsecureRequests = process.env.CSP_UPGRADE_INSECURE_REQUESTS === "true";
 
 // Next.js injects inline bootstrap scripts and inline styles, so a nonce-based
 // policy would need middleware plumbing. This policy still blocks third-party
@@ -19,7 +24,7 @@ const contentSecurityPolicy = [
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
-  ...(isDev ? [] : ["upgrade-insecure-requests"]),
+  ...(upgradeInsecureRequests ? ["upgrade-insecure-requests"] : []),
 ].join("; ");
 
 const securityHeaders = [
