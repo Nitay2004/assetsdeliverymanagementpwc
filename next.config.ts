@@ -16,7 +16,9 @@ const contentSecurityPolicy = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  // Only the login page's decorative background photos are fetched externally.
+  // Allow that single image host; scripts/styles stay restricted to this origin.
+  "img-src 'self' data: blob: https://images.unsplash.com",
   "font-src 'self' data:",
   "connect-src 'self' blob:",
   "worker-src 'self' blob:",
