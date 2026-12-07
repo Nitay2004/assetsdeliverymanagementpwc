@@ -2,18 +2,21 @@ import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { cookies } from "next/headers";
 import crypto from "crypto";
-
-const SESSION_COOKIE_NAME = "devit_session";
+import { getSessionCookieCandidates } from "@/lib/session-cookie";
 
 export async function GET(request: NextRequest) {
   const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
 
-  if (token) {
-    const hash = crypto.createHash("sha256").update(token).digest("hex");
-    await prisma.session.deleteMany({ where: { token: hash } });
+  for (const name of getSessionCookieCandidates()) {
+    const token = cookieStore.get(name)?.value;
+    if (token) {
+      const hash = crypto.createHash("sha256").update(token).digest("hex");
+      await prisma.session.deleteMany({ where: { token: hash } });
+    }
+    cookieStore.delete(name);
   }
 
-  cookieStore.delete(SESSION_COOKIE_NAME);
+  // Also clear the pending 2FA handoff cookie if present.
+  cookieStore.delete("devit_2fa_pending");
   return NextResponse.redirect(new URL("/", request.url));
 }
