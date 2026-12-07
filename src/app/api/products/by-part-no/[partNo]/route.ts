@@ -1,11 +1,22 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
+import { canViewModule } from "@/lib/permissions";
 
 export async function GET(_: Request, { params }: { params: Promise<{ partNo: string }> }) {
   const user = await getSession();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const allowed =
+    canViewModule(user.permissions, user.role, "product-master") ||
+    canViewModule(user.permissions, user.role, "finance") ||
+    canViewModule(user.permissions, user.role, "provisioning") ||
+    canViewModule(user.permissions, user.role, "warehouse") ||
+    canViewModule(user.permissions, user.role, "inventory") ||
+    canViewModule(user.permissions, user.role, "logistics");
+  if (!allowed) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const { partNo } = await params;

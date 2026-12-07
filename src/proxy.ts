@@ -9,10 +9,14 @@ import { getSessionCookieCandidates } from '@/lib/session-cookie';
 
 const ABSOLUTE_TIMEOUT_MS = 8 * 60 * 60 * 1000; // 8 hours absolute maximum
 
-// The only API route that must work without a session: it exists to clear a
-// stale/invalid cookie so the user can get back to the login screen. Everything
-// else under /api/ is authenticated here before the route handler runs.
-const PUBLIC_API_ROUTES = new Set(['/api/auth/clear-session']);
+// API routes that handle their own authentication. Everything else under /api/
+// requires a valid session here before the route handler runs.
+// - /api/auth/clear-session: clears a stale/invalid cookie (no session needed)
+// - /api/pafex/sync: accepts either a logged-in logistics/warehouse editor or a
+//   server-to-server x-api-key (PAFEX_SYNC_API_KEY); proxy must not block the key path.
+// - /api/pods/upload: accepts either a logged-in logistics/warehouse editor or a
+//   server-to-server x-api-key (POD_API_KEY); proxy must not block the key path.
+const PUBLIC_API_ROUTES = new Set(['/api/auth/clear-session', '/api/pafex/sync', '/api/pods/upload']);
 
 const UPLOAD_WINDOW = 60 * 1000;
 const UPLOAD_MAX = 10;
