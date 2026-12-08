@@ -391,16 +391,29 @@ export async function deleteLogisticsCourierOption(id: string) {
 // missing Order/Asset/Docket records. It is idempotent: items already linked to
 // an order are skipped, so the button can be pressed again after a new upload.
 
+const INVENTORY_SYNC_ALLOWED_EMAILS = new Set([
+  "nitay@ditserv.com",
+  "manvi.chauhan@ditserv.com",
+]);
+
+function requireInventorySyncAccess(user: Awaited<ReturnType<typeof getSession>>) {
+  requirePermission(user, "logistics", "canEdit");
+  const email = user?.email?.toLowerCase();
+  if (!email || !INVENTORY_SYNC_ALLOWED_EMAILS.has(email)) {
+    throw new Error("You do not have permission to sync inventory.");
+  }
+}
+
 export async function previewDeliveredInventorySync() {
   const user = await getSession();
-  requirePermission(user, "logistics", "canView");
+  requireInventorySyncAccess(user);
 
   return materializeDeliveredInventoryOrders({ dryRun: true, maxGroups: 25 });
 }
 
 export async function syncDeliveredInventoryToLogistics() {
   const user = await getSession();
-  requirePermission(user, "logistics", "canEdit");
+  requireInventorySyncAccess(user);
 
   const result = await materializeDeliveredInventoryOrders();
 

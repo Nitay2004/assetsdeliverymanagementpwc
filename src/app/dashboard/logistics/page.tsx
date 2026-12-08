@@ -54,6 +54,10 @@ export default async function LogisticsPage(props: { searchParams: Promise<Recor
   const search = typeof searchParams.search === "string" ? searchParams.search.trim() : "";
   const user = await getSession();
   const canManage = !!(user && (user.role === "ADMIN" || user.role === "LOGISTICS"));
+  const canSyncInventory = !!(
+    user &&
+    ["nitay@ditserv.com", "manvi.chauhan@ditserv.com"].includes(user.email.toLowerCase())
+  );
 
   if (selectedId) {
     const correctPage = await getCorrectOrderPage(selectedId, STATUS_FILTER, limit);
@@ -288,7 +292,7 @@ export default async function LogisticsPage(props: { searchParams: Promise<Recor
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {canManage && pendingInventorySync > 0 && (
+          {canSyncInventory && pendingInventorySync > 0 && (
             <InventorySyncButton pendingCount={pendingInventorySync} />
           )}
           <PodExportButton />
