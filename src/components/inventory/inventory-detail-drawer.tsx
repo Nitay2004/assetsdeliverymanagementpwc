@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import { useAlert } from "@/hooks/use-alert";
 import { fields, toFieldName } from "@/lib/inventory-form-config";
-import { returnItemToStock, reassignItem, cancelItemAssignment, getAssignmentHistory, getInventoryItem, getDistinctFieldValues, addDropdownOption, deleteDropdownOption, seedDropdownOptions } from "@/app/actions/inventory";
+import { returnItemToStock, reassignItem, cancelItemAssignment, getAssignmentHistory, getReversePickupHistory, getInventoryItem, getDistinctFieldValues, addDropdownOption, deleteDropdownOption, seedDropdownOptions } from "@/app/actions/inventory";
 import { ManageableDropdown } from "@/components/inventory/manageable-dropdown";
 import { PincodeInput } from "@/components/shared/pincode-input";
 import { calculateCutoff } from "@/lib/cutoff-utils";
@@ -139,6 +139,49 @@ interface HistoryRecord {
   assignedAt: string;
 }
 
+interface ReverseHistoryRecord {
+  id: string;
+  requestNumber: string;
+  status: string;
+  statusLabel: string;
+  displayStatus: string | null;
+  employeeName: string | null;
+  emailId: string | null;
+  mobileNumber: string | null;
+  alternatePhoneNumber: string | null;
+  serialNumber: string;
+  model: string;
+  entity: string | null;
+  imageType: string | null;
+  accessories: string | null;
+  reason: string | null;
+  pickupAddress: string;
+  landmark: string | null;
+  city: string | null;
+  state: string | null;
+  pinCode: string | null;
+  warehouseLocation: string | null;
+  courierName: string | null;
+  docketNumber: string | null;
+  pickupDate: string | null;
+  receivedDate: string | null;
+  receivedBy: string | null;
+  inspectionDate: string | null;
+  inspectionRemarks: string | null;
+  qcResult: string | null;
+  qcRemarks: string | null;
+  qcDate: string | null;
+  finalDisposition: string | null;
+  podDocumentUrl: string | null;
+  dcNo: string | null;
+  eWayBillNo: string | null;
+  requestDateHp: string | null;
+  expectedPickupDate: string | null;
+  actualDeliveryPodDate: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 function PodDocumentLink({ path, attempted }: { path: string | null; attempted: boolean }) {
   const [url, setUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -203,6 +246,95 @@ function statusColor(value: string): string {
   if (v.includes("placed") || v.includes("pending")) return "bg-yellow-100 text-yellow-700";
   if (v.includes("order")) return "bg-amber-100 text-amber-700";
   return "bg-slate-100 text-slate-700";
+}
+
+function ReversePickupCard({
+  record,
+  defaultOpen = false,
+}: {
+  record: ReverseHistoryRecord;
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+
+  const rows: Array<[string, string]> = [
+    ["Request #", record.requestNumber || "—"],
+    ["Status", record.statusLabel || "—"],
+    ["Display Status", record.displayStatus || "—"],
+    ["Employee", record.employeeName || "—"],
+    ["Email", record.emailId || "—"],
+    ["Mobile", record.mobileNumber || "—"],
+    ["Alternate Phone", record.alternatePhoneNumber || "—"],
+    ["Serial Number", record.serialNumber || "—"],
+    ["Model", record.model || "—"],
+    ["Entity", record.entity || "—"],
+    ["Image Type", record.imageType || "—"],
+    ["Accessories", record.accessories || "—"],
+    ["Reason", record.reason || "—"],
+    ["Pickup Address", record.pickupAddress || "—"],
+    ["Landmark", record.landmark || "—"],
+    ["City", record.city || "—"],
+    ["State", record.state || "—"],
+    ["Pin Code", record.pinCode || "—"],
+    ["Warehouse Location", record.warehouseLocation || "—"],
+    ["Courier", record.courierName || "—"],
+    ["Docket Number", record.docketNumber || "—"],
+    ["Request Date (HP)", formatValue(record.requestDateHp)],
+    ["Expected Pickup Date", formatValue(record.expectedPickupDate)],
+    ["Pickup Date", formatValue(record.pickupDate)],
+    ["Received Date", formatValue(record.receivedDate)],
+    ["Received By", record.receivedBy || "—"],
+    ["Inspection Date", formatValue(record.inspectionDate)],
+    ["Inspection Remarks", record.inspectionRemarks || "—"],
+    ["QC Result", record.qcResult || "—"],
+    ["QC Date", formatValue(record.qcDate)],
+    ["QC Remarks", record.qcRemarks || "—"],
+    ["DC No", record.dcNo || "—"],
+    ["E-Way Bill No", record.eWayBillNo || "—"],
+    ["Actual Delivery/POD Date", formatValue(record.actualDeliveryPodDate)],
+    ["Final Disposition", record.finalDisposition || "—"],
+  ];
+
+  return (
+    <div className="rounded-lg border overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        className="flex items-center gap-2 w-full px-3 py-2.5 text-left hover:bg-muted/30 transition-colors"
+      >
+        <RotateCcw className="size-3 shrink-0 text-muted-foreground" />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground truncate">{record.requestNumber}</span>
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${statusColor(record.statusLabel)}`}>
+              {record.statusLabel}
+            </span>
+          </div>
+          <p className="text-sm font-medium truncate">{record.employeeName || record.serialNumber}</p>
+        </div>
+        <span className="text-xs text-muted-foreground shrink-0">
+          {formatValue(record.pickupDate || record.requestDateHp || record.createdAt)}
+        </span>
+        {open ? <ChevronDown className="size-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="size-4 shrink-0 text-muted-foreground" />}
+      </button>
+      {open && (
+        <div className="px-3 pb-3 space-y-1.5">
+          {rows.map(([label, value]) => (
+            <div key={label} className="flex items-start gap-3">
+              <span className="text-xs text-muted-foreground w-36 shrink-0">{label}</span>
+              <span className="text-sm text-foreground font-medium break-words min-w-0">{value}</span>
+            </div>
+          ))}
+          {record.podDocumentUrl && (
+            <div className="flex items-start gap-3">
+              <span className="text-xs text-muted-foreground w-36 shrink-0 pt-0.5">POD Document</span>
+              <PodDocumentLink path={record.podDocumentUrl} attempted={true} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function AssignmentCard({
@@ -285,6 +417,8 @@ export function InventoryDetailDrawer({
   const [reassigning, setReassigning] = useState(false);
   const reassignFormRef = useRef<HTMLFormElement>(null);
   const [records, setRecords] = useState<HistoryRecord[] | null>(null);
+  const [reverseRecords, setReverseRecords] = useState<ReverseHistoryRecord[] | null>(null);
+  const [historyTab, setHistoryTab] = useState<"forward" | "reverse">("forward");
   const [displayItem, setDisplayItem] = useState(item);
   const [entities, setEntities] = useState<string[]>([]);
   const [purposes, setPurposes] = useState<string[]>([]);
@@ -302,11 +436,27 @@ export function InventoryDetailDrawer({
   const [selectedSticker, setSelectedSticker] = useState("");
 
   useEffect(() => {
+    let active = true;
     setDisplayItem(item);
-    getAssignmentHistory(item.id).then(setRecords);
+    setRecords(null);
+    setReverseRecords(null);
+    setHistoryTab("forward");
+    getAssignmentHistory(item.id)
+      .then((data) => {
+        if (active) setRecords(data);
+      })
+      .catch(() => {
+        if (active) setRecords([]);
+      });
+    getReversePickupHistory(item.id, item.serialNumber)
+      .then((data) => {
+        if (active) setReverseRecords(data as ReverseHistoryRecord[]);
+      })
+      .catch(() => {
+        if (active) setReverseRecords([]);
+      });
     return () => {
-      // cleanup to prevent state adoption / React error #441
-      setDisplayItem(item);
+      active = false;
     };
   }, [item]);
 
@@ -537,41 +687,86 @@ export function InventoryDetailDrawer({
 
           {/* All Assignments */}
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold flex items-center gap-2">
-              <History className="size-4" />
-              Assignments
-            </h3>
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold flex items-center gap-2">
+                <History className="size-4" />
+                Assignment History
+              </h3>
+            </div>
 
-            {records === null ? (
+            <div className="inline-flex rounded-lg border bg-muted/30 p-1 gap-1">
+              <button
+                type="button"
+                onClick={() => setHistoryTab("forward")}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  historyTab === "forward"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Forward{records ? ` (${(displayItem.employeeName ? 1 : 0) + previousRecords.length})` : ""}
+              </button>
+              <button
+                type="button"
+                onClick={() => setHistoryTab("reverse")}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  historyTab === "reverse"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Reverse{reverseRecords ? ` (${reverseRecords.length})` : ""}
+              </button>
+            </div>
+
+            {historyTab === "forward" ? (
+              records === null ? (
+                <p className="text-xs text-muted-foreground">Loading...</p>
+              ) : (
+                <div className="space-y-2">
+                  {displayItem.employeeName ? (
+                    <AssignmentCard
+                      label="Current Assignment"
+                      values={displayItem as unknown as Record<string, unknown>}
+                      defaultOpen
+                    />
+                  ) : (
+                    <div className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                      No current assignment.
+                    </div>
+                  )}
+
+                  {previousRecords.length > 0 && (
+                    <div className="space-y-2">
+                      <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                        Previous Assignments
+                      </h4>
+                      {previousRecords.map((r, i) => (
+                        <AssignmentCard
+                          key={r.id}
+                          label={r.employeeName ? (i === 0 ? "Previous User" : `Previous #${i + 1}`) : "Unassigned record"}
+                          values={r as unknown as Record<string, unknown>}
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  {!displayItem.employeeName && previousRecords.length === 0 && (
+                    <p className="text-xs text-muted-foreground">No forward assignment history found.</p>
+                  )}
+                </div>
+              )
+            ) : reverseRecords === null ? (
               <p className="text-xs text-muted-foreground">Loading...</p>
+            ) : reverseRecords.length === 0 ? (
+              <div className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                No reverse pickup history found for this asset.
+              </div>
             ) : (
               <div className="space-y-2">
-                {displayItem.employeeName ? (
-                  <AssignmentCard
-                    label="Current Assignment"
-                    values={displayItem as unknown as Record<string, unknown>}
-                    defaultOpen
-                  />
-                ) : (
-                  <div className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
-                    No current assignment.
-                  </div>
-                )}
-
-                {previousRecords.length > 0 && (
-                  <div className="space-y-2">
-                    <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                      Previous Assignments
-                    </h4>
-                    {previousRecords.map((r, i) => (
-                      <AssignmentCard
-                        key={r.id}
-                        label={r.employeeName ? (i === 0 ? "Previous User" : `Previous #${i + 1}`) : "Unassigned record"}
-                        values={r as unknown as Record<string, unknown>}
-                      />
-                    ))}
-                  </div>
-                )}
+                {reverseRecords.map((r, i) => (
+                  <ReversePickupCard key={r.id} record={r} defaultOpen={i === 0} />
+                ))}
               </div>
             )}
           </div>

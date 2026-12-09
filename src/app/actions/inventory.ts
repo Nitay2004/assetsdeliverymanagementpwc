@@ -14,6 +14,7 @@ import { DEPLOYED_STATUSES, deployedStatus, isDeployedStatus } from "@/lib/inven
 import { canEditEntity } from "@/lib/entity-lock";
 import { formatTime24 } from "@/lib/time-format";
 import { ASSET_STATUS, TERMINAL_ORDER_STATUSES } from "@/lib/asset-status";
+import { STATUS_LABELS } from "@/lib/reverse-pickup-config";
 import {
   isCurrentlyDeliveredToUser,
   reversePickupRequiredMessage,
@@ -918,6 +919,77 @@ export async function getAssignmentHistory(itemId: string) {
     requestDate: safeToDateISO(r.requestDate),
     deliveryDate: safeToDateISO(r.deliveryDate),
     assignedAt: safeToDateISO(r.assignedAt) ?? "",
+  }));
+}
+
+export async function getReversePickupHistory(itemId: string, serialNumber?: string | null) {
+  const user = await requireAuth();
+  requirePermission(user, "inventory", "canView");
+
+  const serial = serialNumber?.trim();
+  const records = await prisma.reversePickupRequest.findMany({
+    where: {
+      OR: [
+        { inventoryItemId: itemId },
+        ...(serial ? [{ serialNumber: serial }] : []),
+      ],
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: {
+      id: true,
+      requestNumber: true,
+      status: true,
+      displayStatus: true,
+      employeeName: true,
+      emailId: true,
+      mobileNumber: true,
+      alternatePhoneNumber: true,
+      serialNumber: true,
+      model: true,
+      entity: true,
+      imageType: true,
+      accessories: true,
+      reason: true,
+      pickupAddress: true,
+      landmark: true,
+      city: true,
+      state: true,
+      pinCode: true,
+      warehouseLocation: true,
+      courierName: true,
+      docketNumber: true,
+      pickupDate: true,
+      receivedDate: true,
+      receivedBy: true,
+      inspectionDate: true,
+      inspectionRemarks: true,
+      qcResult: true,
+      qcRemarks: true,
+      qcDate: true,
+      finalDisposition: true,
+      podDocumentUrl: true,
+      dcNo: true,
+      eWayBillNo: true,
+      requestDateHp: true,
+      expectedPickupDate: true,
+      actualDeliveryPodDate: true,
+      createdAt: true,
+      updatedAt: true,
+    },
+  });
+
+  return records.map((r) => ({
+    ...r,
+    statusLabel: STATUS_LABELS[r.status] ?? r.status.replace(/_/g, " "),
+    requestDateHp: safeToDateISO(r.requestDateHp),
+    pickupDate: safeToDateISO(r.pickupDate),
+    receivedDate: safeToDateISO(r.receivedDate),
+    inspectionDate: safeToDateISO(r.inspectionDate),
+    qcDate: safeToDateISO(r.qcDate),
+    expectedPickupDate: safeToDateISO(r.expectedPickupDate),
+    actualDeliveryPodDate: safeToDateISO(r.actualDeliveryPodDate),
+    createdAt: safeToDateISO(r.createdAt) ?? "",
+    updatedAt: safeToDateISO(r.updatedAt) ?? "",
   }));
 }
 
