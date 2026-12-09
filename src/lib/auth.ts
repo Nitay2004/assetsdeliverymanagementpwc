@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { prisma } from "./prisma";
 import crypto from "crypto";
@@ -72,7 +73,7 @@ export async function destroySession() {
   }
 }
 
-export async function getSession() {
+export const getSession = cache(async function getSession() {
   const cookieStore = await cookies();
   let token: string | undefined;
   for (const name of getSessionCookieCandidates()) {
@@ -132,7 +133,7 @@ export async function getSession() {
   }
 
   return session.user;
-}
+});
 
 // Guard for server actions: returns the logged-in user or throws so the action
 // is refused (Server Actions are public POST endpoints and must self-authorize).

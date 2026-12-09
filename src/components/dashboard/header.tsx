@@ -1,4 +1,3 @@
-import { getSession } from "@/lib/auth";
 import { logoutAction } from "@/app/actions/logout";
 import { redirect } from "next/navigation";
 import { UserAvatar } from "./user-avatar";
@@ -7,9 +6,14 @@ import { GlobalSearch } from "./global-search";
 import { NotificationBell } from "./notification-bell";
 import { getNotificationFeed } from "@/lib/notifications";
 
-export async function Header() {
-  const user = await getSession();
+type HeaderUser = {
+  id: string;
+  email: string;
+  role: string;
+  name: string | null;
+};
 
+export async function Header({ user }: { user: HeaderUser | null }) {
   if (!user) {
     redirect("/api/auth/clear-session");
   }

@@ -19,7 +19,7 @@ export default async function DashboardLayout({
         <Sidebar role={role} permissions={permissions} />
         <div className="relative flex flex-col min-w-0 flex-1">
           <BackgroundGrid />
-          <Header />
+          <Header user={user ? { id: user.id, email: user.email, role: user.role, name: user.name } : null} />
           <main className="flex-1 overflow-y-auto p-3 sm:p-4 md:p-6">
             <ModuleGuard role={role} permissions={permissions}>
               {children}
