@@ -180,7 +180,7 @@ export function Sidebar({ role, permissions }: { role: string | null; permission
       {/* Desktop sidebar */}
       <aside
         className={cn(
-          "bg-sidebar border-r border-sidebar-border flex-col hidden md:flex min-h-screen transition-all duration-300 ease-in-out",
+          "relative z-40 bg-sidebar border-r border-sidebar-border flex-col hidden md:flex min-h-screen transition-all duration-300 ease-in-out overflow-visible",
           collapsed ? "w-16" : "w-64"
         )}
       >
