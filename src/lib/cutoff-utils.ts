@@ -2,9 +2,10 @@
  * Parse an email received hour string and determine cutoff status + SLA start date.
  *
  * Rules:
- *  - 11:30 – 13:55 → "Within Cutoff", SLA start = same day
- *  - 14:01 – 17:30 → "After Cutoff", SLA start = next business day
- *  - Outside these windows → null (no auto-fill)
+ *  - 09:00 to 13:59 => "Within Cutoff", SLA start = same day
+ *  - 14:00 to 08:59 next day => "After Cutoff"
+ *    - 14:00-23:59: SLA start = next day
+ *    - 00:00-08:59: SLA start = same day (before today's cutoff window)
  */
 export function calculateCutoff(emailReceivedHour: string): {
   cutOffStatus: string;
@@ -16,16 +17,16 @@ export function calculateCutoff(emailReceivedHour: string): {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
-  // Within cutoff: 11:30 (690 min) to 13:55 (835 min)
-  if (minutes >= 690 && minutes <= 835) {
+  // Within cutoff: 09:00 (540 min) to 13:59 (839 min)
+  if (minutes >= 540 && minutes <= 839) {
     return {
       cutOffStatus: "Within Cutoff",
       slaStartDate: formatDate(today),
     };
   }
 
-  // After cutoff: 14:01 (841 min) to 17:30 (1050 min)
-  if (minutes >= 841 && minutes <= 1050) {
+  // After cutoff: 14:00 onward => SLA starts next day.
+  if (minutes >= 840) {
     const nextDay = new Date(today);
     nextDay.setDate(nextDay.getDate() + 1);
     return {
@@ -34,7 +35,11 @@ export function calculateCutoff(emailReceivedHour: string): {
     };
   }
 
-  return null;
+  // After cutoff: 00:00 to 08:59 => before today's 09:00 window, SLA starts today.
+  return {
+    cutOffStatus: "After Cutoff",
+    slaStartDate: formatDate(today),
+  };
 }
 
 function parseTimeToMinutes(time: string): number | null {
