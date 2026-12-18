@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
+import { canViewModule } from "@/lib/permissions";
+
+const PINCODE_MODULES = ["inventory", "logistics", "reverse-pickup", "warehouse", "provisioning"] as const;
 
 export async function GET(
   _request: Request,
@@ -8,6 +11,9 @@ export async function GET(
   const user = await getSession();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!PINCODE_MODULES.some((m) => canViewModule(user.permissions, user.role, m))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const { pincode } = await params;

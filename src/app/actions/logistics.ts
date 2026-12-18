@@ -349,7 +349,7 @@ export async function advanceOrderStatus(orderId: string, status: string): Promi
 
 export async function getLogisticsCourierOptions() {
   const user = await getSession();
-  if (!user) throw new Error("Unauthorized");
+  requirePermission(user, "logistics", "canView");
 
   const options = await prisma.dropdownOption.findMany({
     where: { category: "courierName" },
