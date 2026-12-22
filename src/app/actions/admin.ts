@@ -15,6 +15,12 @@ import {
 } from "@/lib/permissions";
 import { validatePassword } from "@/lib/password-policy";
 import { recordAuditEvent } from "@/lib/audit-log";
+import { allowAbuseBudget } from "@/lib/abuse-limit";
+
+// Admin actions create accounts, reset passwords and change privileges. A stale
+// admin session must not be able to replay those at high volume.
+const ADMIN_WINDOW = 15 * 60 * 1000;
+const ADMIN_MUTATION_MAX = 30;
 
 async function requireAdmin() {
   const user = await getSession();
@@ -119,6 +125,10 @@ export async function getUsers() {
 export async function createUser(formData: FormData) {
   const currentUser = await requireAdmin();
 
+  if (!(await allowAbuseBudget("admin-user-create", currentUser.id, ADMIN_MUTATION_MAX, ADMIN_WINDOW))) {
+    return { success: false, error: "Too many user-management requests. Please try again later." };
+  }
+
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const name = formData.get("name") as string;
   const password = formData.get("password") as string;
@@ -169,6 +179,10 @@ export async function createUser(formData: FormData) {
 
 export async function updateUser(userId: string, formData: FormData) {
   const currentUser = await requireAdmin();
+
+  if (!(await allowAbuseBudget("admin-user-update", currentUser.id, ADMIN_MUTATION_MAX, ADMIN_WINDOW))) {
+    return { success: false, error: "Too many user-management requests. Please try again later." };
+  }
 
   const name = formData.get("name") as string;
   const role = formData.get("role") as string;
@@ -256,6 +270,10 @@ export async function updateUser(userId: string, formData: FormData) {
 export async function updateUserPermissions(userId: string, permissions: Permissions) {
   const currentUser = await requireAdmin();
 
+  if (!(await allowAbuseBudget("admin-permissions", currentUser.id, ADMIN_MUTATION_MAX, ADMIN_WINDOW))) {
+    return { success: false, error: "Too many permission changes. Please try again later." };
+  }
+
   const target = await prisma.user.findUnique({
     where: { id: userId },
     select: { id: true, role: true },
@@ -293,6 +311,11 @@ export async function updateUserPermissions(userId: string, permissions: Permiss
 
 export async function deleteUser(userId: string) {
   const currentUser = await requireAdmin();
+
+  if (!(await allowAbuseBudget("admin-user-delete", currentUser.id, ADMIN_MUTATION_MAX, ADMIN_WINDOW))) {
+    return { success: false, error: "Too many user-management requests. Please try again later." };
+  }
+
   if (currentUser.id === userId) {
     return { success: false, error: "Cannot delete your own account." };
   }
@@ -323,6 +346,10 @@ export async function deleteUser(userId: string) {
 
 export async function toggleUserStatus(userId: string) {
   const currentUser = await requireAdmin();
+
+  if (!(await allowAbuseBudget("admin-user-status", currentUser.id, ADMIN_MUTATION_MAX, ADMIN_WINDOW))) {
+    return { success: false, error: "Too many user-management requests. Please try again later." };
+  }
 
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) return { success: false, error: "User not found." };
@@ -363,6 +390,10 @@ export async function toggleUserStatus(userId: string) {
 
 export async function resetUserPermissions(userId: string) {
   const currentUser = await requireAdmin();
+
+  if (!(await allowAbuseBudget("admin-permissions-reset", currentUser.id, ADMIN_MUTATION_MAX, ADMIN_WINDOW))) {
+    return { success: false, error: "Too many permission changes. Please try again later." };
+  }
 
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) return { success: false, error: "User not found." };

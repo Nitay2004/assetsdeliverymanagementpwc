@@ -8,9 +8,16 @@ import { calculateSlaStatus } from "@/lib/sla-utils";
 import { parseDateOnlyUtc, todayDateOnlyUtc } from "@/lib/date-only";
 import { timingSafeEqual } from "crypto";
 import { ASSET_STATUS } from "@/lib/asset-status";
+import { checkAbuseBudget, hashAbuseIdentity } from "@/lib/abuse-limit";
 
 const ALLOWED_EXT = ["pdf", "jpg", "jpeg", "png"];
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
+// POD uploads write storage objects and can flip an order to DELIVERED. The
+// proxy's per-minute upload cap is a burst guard; this is the per-caller abuse
+// budget for repeated uploads over a longer window.
+const UPLOAD_WINDOW = 15 * 60 * 1000;
+const UPLOAD_MAX = 60;
 
 const trackingStatusMap: Record<string, string> = {
   DELIVERED: "Delivered",
@@ -62,6 +69,24 @@ export async function POST(req: NextRequest) {
         canModuleAction(sessionUser.permissions, sessionUser.role, "warehouse", "canEdit"));
     if (!apiKeyAuth && !moduleAuth) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const apiKeyHeader = req.headers.get("x-api-key");
+    const callerIdentity = apiKeyAuth && apiKeyHeader
+      ? `key:${hashAbuseIdentity(apiKeyHeader)}`
+      : `user:${sessionUser?.id ?? "unknown"}`;
+    const uploadLimit = await checkAbuseBudget("pods-upload", callerIdentity, UPLOAD_MAX, UPLOAD_WINDOW);
+    if (!uploadLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many uploads. Try again later." },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(uploadLimit.retryAfterSeconds),
+            "Cache-Control": "no-store",
+          },
+        }
+      );
     }
 
     // A caller that omits the multipart boundary makes formData() throw. That is a

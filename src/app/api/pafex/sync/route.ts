@@ -6,6 +6,7 @@ import { getSession } from "@/lib/auth";
 import { canModuleAction } from "@/lib/permissions";
 import { saveFile, POD_BUCKET } from "@/lib/storage";
 import { calculateSlaStatus } from "@/lib/sla-utils";
+import { checkAbuseBudget, hashAbuseIdentity } from "@/lib/abuse-limit";
 import {
   fetchTracking,
   downloadPod,
@@ -41,6 +42,12 @@ const POD_RETRY_LIMIT = 25;
 // window as well made every stamp expire and the retry repeat for ever, so the
 // thousands of dockets that will never have a POD were asked about on every run.
 const NOT_FOUND_AFTER_MS = 6 * 60 * 60 * 1000;
+
+// A sync fans out to Pafex and writes tracking/POD state. Keep an explicit
+// per-caller budget on top of the proxy's general API limiter so one caller
+// cannot repeatedly drain the courier API or the write queue.
+const SYNC_WINDOW = 10 * 60 * 1000;
+const SYNC_MAX = 30;
 
 // Rows with no tracking status yet are the ones that most need a lookup, and a
 // bare `NOT: { trackingStatus: DELIVERED }` drops them: Postgres evaluates the
@@ -461,6 +468,26 @@ export async function POST(req: NextRequest) {
         canModuleAction(sessionUser.permissions, sessionUser.role, "warehouse", "canEdit"));
     if (!apiKeyAuth && !moduleAuth) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    // Never store the raw API key in the counter key. A session caller is
+    // identified by user id; a server-to-server caller by a hash of its key.
+    const apiKeyHeader = req.headers.get("x-api-key");
+    const callerIdentity = apiKeyAuth && apiKeyHeader
+      ? `key:${hashAbuseIdentity(apiKeyHeader)}`
+      : `user:${sessionUser?.id ?? "unknown"}`;
+    const syncLimit = await checkAbuseBudget("pafex-sync", callerIdentity, SYNC_MAX, SYNC_WINDOW);
+    if (!syncLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many sync requests. Try again later." },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(syncLimit.retryAfterSeconds),
+            "Cache-Control": "no-store",
+          },
+        }
+      );
     }
 
     if (!pafexConfigured()) {

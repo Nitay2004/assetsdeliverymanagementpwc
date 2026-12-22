@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 interface PaginationBarProps {
   basePath: string;
@@ -19,8 +19,21 @@ interface PaginationBarProps {
   limitParam?: string;
 }
 
+const ALLOWED_LIMITS = new Set([10, 25, 50, 100]);
+
 export function PaginationBar({ basePath, currentPage, totalPages, totalCount, limit, pageParam = "page", limitParam = "limit" }: PaginationBarProps) {
   const searchParams = useSearchParams();
+  const router = useRouter();
+
+  function safeLimit(value: number | string) {
+    const parsed = Number.parseInt(String(value), 10);
+    return ALLOWED_LIMITS.has(parsed) ? parsed : 25;
+  }
+
+  function safeBasePath(path: string) {
+    // Keep navigation same-origin even if a caller passes an unexpected value.
+    return path.startsWith("/") && !path.startsWith("//") ? path : "/";
+  }
 
   // Keep every active view param (tab, sub-tab, search, filters) and only
   // change the page — rebuilding the query string used to silently drop the
@@ -28,9 +41,9 @@ export function PaginationBar({ basePath, currentPage, totalPages, totalCount, l
   function hrefWith(pageValue: number, limitValue: number | string) {
     const params = new URLSearchParams(searchParams.toString());
     params.set(pageParam, String(pageValue));
-    params.set(limitParam, String(limitValue));
+    params.set(limitParam, String(safeLimit(limitValue)));
     params.delete("selected");
-    return `${basePath}?${params.toString()}`;
+    return `${safeBasePath(basePath)}?${params.toString()}`;
   }
 
   return (
@@ -39,7 +52,7 @@ export function PaginationBar({ basePath, currentPage, totalPages, totalCount, l
         <span>Rows per page:</span>
         <select
           defaultValue={limit}
-          onChange={(e) => { window.location.href = hrefWith(1, e.target.value); }}
+          onChange={(e) => { router.push(hrefWith(1, e.target.value)); }}
           className="rounded-md border bg-background px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
         >
           {[10, 25, 50, 100].map(n => (
