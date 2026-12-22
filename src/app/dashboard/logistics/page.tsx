@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+﻿import { prisma } from "@/lib/prisma";
 import { toIsoOrNull } from "@/lib/date-only";
 import { getSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
@@ -18,7 +18,7 @@ import { FORWARD_LOGISTICS_STATUSES } from "@/lib/order-status";
 import type { Prisma, OrderStatus, ReversePickupStatus } from "@prisma/client";
 
 // Logistics owns the order from the DC request (provisioning's handover)
-// onwards and keeps it through docket, dispatch, delivery and RTO — see
+// onwards and keeps it through docket, dispatch, delivery and RTO â€” see
 // FORWARD_LOGISTICS_STATUSES.
 const STATUS_FILTER = FORWARD_LOGISTICS_STATUSES;
 const LOGISTICS_FILTER_KEYS = ["clientName", "dcNumber", "deliveryLocation", "totalQuantity", "serialNumber", "dockets", "ewayBill", "status"];
@@ -58,6 +58,7 @@ export default async function LogisticsPage(props: { searchParams: Promise<Recor
     user &&
     ["nitay@ditserv.com", "manvi.chauhan@ditserv.com"].includes(user.email.toLowerCase())
   );
+  const activeTab = searchParams.tab === "reverse" ? "reverse" : "forward";
 
   if (selectedId) {
     const correctPage = await getCorrectOrderPage(selectedId, STATUS_FILTER, limit);
@@ -93,93 +94,113 @@ export default async function LogisticsPage(props: { searchParams: Promise<Recor
   if (columnFilters.totalQuantity) where.totalQuantity = { in: columnFilters.totalQuantity.map(Number) };
   andFilterConditions(where, collectBlankTokenConditions(columnFilters, { dcNumber: "dcNumber" }));
 
-  const totalCount = await prisma.order.count({ where });
-  const rawOrders = await prisma.order.findMany({
-    where,
-    include: {
-      dockets: { orderBy: [{ createdAt: "desc" }, { id: "asc" }] },
-      assets: { include: { inventoryItem: true } },
-      deliveryChallans: {
-        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-        take: 1,
-      },
-      rtoRecords: true,
-    },
-    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-    skip: (page - 1) * limit,
-    take: limit,
-  });
+  const [totalCount, rawOrders]: [number, any[]] = activeTab === "forward"
+    ? await Promise.all([
+        prisma.order.count({ where }),
+        prisma.order.findMany({
+          where,
+          include: {
+            dockets: { orderBy: [{ createdAt: "desc" }, { id: "asc" }] },
+            assets: {
+              select: {
+                id: true,
+                inventoryItem: { select: { id: true, serialNumber: true } },
+              },
+            },
+            deliveryChallans: {
+              orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+              take: 1,
+              select: { id: true, dcNumber: true },
+            },
+            rtoRecords: {
+              select: {
+                id: true,
+                warehouseId: true,
+                receivedBy: true,
+                rtoDocketNumber: true,
+                rtoDate: true,
+              },
+            },
+          },
+          orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+          skip: (page - 1) * limit,
+          take: limit,
+        }),
+      ])
+    : [0, []];
 
   const serialized = rawOrders.map(o => ({
     ...o,
     // The table only needs the challan id/number. Sending the whole row would
     // leak Prisma Decimal fields (cgst/sgst/taxableValue...) across the RSC
     // boundary, which React rejects before the component even renders.
-    deliveryChallans: o.deliveryChallans.map(dc => ({
+    deliveryChallans: o.deliveryChallans.map((dc: any) => ({
       id: dc.id,
       dcNumber: dc.dcNumber,
     })),
   }));
 
-  const [clientNameGroups, dcNumberGroups, deliveryLocationGroups, totalQuantityGroups, statusGroups, serialNumberGroups, docketGroups, ewayBillGroups] = await Promise.all([
-    prisma.order.groupBy({ by: ["clientName"], where, _count: { _all: true } }),
-    prisma.order.groupBy({ by: ["dcNumber"], where, _count: { _all: true } }),
-    prisma.order.groupBy({ by: ["deliveryLocation"], where, _count: { _all: true } }),
-    prisma.order.groupBy({ by: ["totalQuantity"], where, _count: { _all: true } }),
-    prisma.order.groupBy({ by: ["status"], where, _count: { _all: true } }),
-    prisma.inventoryItem.groupBy({
-      by: ["serialNumber"],
-      where: { assets: { some: { order: where } } },
-      _count: { _all: true },
-    }),
-    prisma.docket.groupBy({
-      by: ["docketNumber", "courierName"],
-      where: { order: where },
-      _count: { _all: true },
-    }),
-    prisma.docket.groupBy({
-      by: ["ewayBillNumber"],
-      where: { order: where },
-      _count: { _all: true },
-    }),
-  ]);
+  const [clientNameGroups, dcNumberGroups, deliveryLocationGroups, totalQuantityGroups, statusGroups, serialNumberGroups, docketGroups, ewayBillGroups] = activeTab === "forward"
+    ? await Promise.all([
+        prisma.order.groupBy({ by: ["clientName"], where, _count: { _all: true } }),
+        prisma.order.groupBy({ by: ["dcNumber"], where, _count: { _all: true } }),
+        prisma.order.groupBy({ by: ["deliveryLocation"], where, _count: { _all: true } }),
+        prisma.order.groupBy({ by: ["totalQuantity"], where, _count: { _all: true } }),
+        prisma.order.groupBy({ by: ["status"], where, _count: { _all: true } }),
+        prisma.inventoryItem.groupBy({
+          by: ["serialNumber"],
+          where: { assets: { some: { order: where } } },
+          _count: { _all: true },
+        }),
+        prisma.docket.groupBy({
+          by: ["docketNumber", "courierName"],
+          where: { order: where },
+          _count: { _all: true },
+        }),
+        prisma.docket.groupBy({
+          by: ["ewayBillNumber"],
+          where: { order: where },
+          _count: { _all: true },
+        }),
+      ])
+    : [[], [], [], [], [], [], [], []] as any;
 
   const columnFilterValues: Record<string, { value: string; count: number }[]> = {};
   columnFilterValues.clientName = clientNameGroups
-    .map(r => ({ value: r.clientName ?? "(Blank)", count: r._count._all }))
-    .sort((a, b) => a.value.localeCompare(b.value));
+    .map((r: any) => ({ value: r.clientName ?? "(Blank)", count: r._count._all }))
+    .sort((a: any, b: any) => a.value.localeCompare(b.value));
   columnFilterValues.dcNumber = dcNumberGroups
-    .map(r => ({ value: r.dcNumber ?? "(Blank)", count: r._count._all }))
-    .sort((a, b) => a.value.localeCompare(b.value));
+    .map((r: any) => ({ value: r.dcNumber ?? "(Blank)", count: r._count._all }))
+    .sort((a: any, b: any) => a.value.localeCompare(b.value));
   columnFilterValues.deliveryLocation = deliveryLocationGroups
-    .map(r => ({ value: r.deliveryLocation ?? "(Blank)", count: r._count._all }))
-    .sort((a, b) => a.value.localeCompare(b.value));
+    .map((r: any) => ({ value: r.deliveryLocation ?? "(Blank)", count: r._count._all }))
+    .sort((a: any, b: any) => a.value.localeCompare(b.value));
   columnFilterValues.totalQuantity = totalQuantityGroups
-    .map(r => ({ value: r.totalQuantity == null || String(r.totalQuantity).trim() === "" ? "(Blank)" : String(r.totalQuantity), count: r._count._all }))
-    .sort((a, b) => a.value.localeCompare(b.value));
+    .map((r: any) => ({ value: r.totalQuantity == null || String(r.totalQuantity).trim() === "" ? "(Blank)" : String(r.totalQuantity), count: r._count._all }))
+    .sort((a: any, b: any) => a.value.localeCompare(b.value));
   columnFilterValues.status = statusGroups
-    .map(r => ({ value: r.status ?? "(Blank)", count: r._count._all }))
-    .sort((a, b) => a.value.localeCompare(b.value));
+    .map((r: any) => ({ value: r.status ?? "(Blank)", count: r._count._all }))
+    .sort((a: any, b: any) => a.value.localeCompare(b.value));
   columnFilterValues.serialNumber = serialNumberGroups
-    .map(r => ({ value: r.serialNumber ?? "(Blank)", count: r._count._all }))
-    .sort((a, b) => a.value.localeCompare(b.value));
+    .map((r: any) => ({ value: r.serialNumber ?? "(Blank)", count: r._count._all }))
+    .sort((a: any, b: any) => a.value.localeCompare(b.value));
 
   const docketMap = new Map<string, number>();
   for (const r of docketGroups) {
     const token = r.docketNumber
-      ? `${r.docketNumber}${r.courierName ? ` · ${r.courierName}` : ""}`
+      ? `${r.docketNumber}${r.courierName ? ` Â· ${r.courierName}` : ""}`
       : "(Blank)";
     docketMap.set(token, (docketMap.get(token) ?? 0) + r._count._all);
   }
   columnFilterValues.dockets = [...docketMap.entries()]
-    .map(([value, count]) => ({ value, count }))
-    .sort((a, b) => a.value.localeCompare(b.value));
+    .map(([value, count]: any) => ({ value, count }))
+    .sort((a: any, b: any) => a.value.localeCompare(b.value));
 
   columnFilterValues.ewayBill = ewayBillGroups
-    .map(r => ({ value: r.ewayBillNumber ?? "(Blank)", count: r._count._all }))
-    .sort((a, b) => a.value.localeCompare(b.value));
+    .map((r: any) => ({ value: r.ewayBillNumber ?? "(Blank)", count: r._count._all }))
+    .sort((a: any, b: any) => a.value.localeCompare(b.value));
 
-  // Stat cards must cover the whole filtered result set — computing them from
+  // Stat cards must cover the whole filtered result set â€” computing them from
   // `rawOrders` (one page) made the numbers depend on which page you were on.
   const [needsDocket, awaitingFinance, readyToPack, inTransit, pendingInventorySync] = await Promise.all([
     prisma.order.count({ where: { AND: [where, { status: "DOCKET_REQUESTED" }] } }),
@@ -189,12 +210,10 @@ export default async function LogisticsPage(props: { searchParams: Promise<Recor
     prisma.order.count({ where: { AND: [where, { status: { in: ["DISPATCHED", "RTO_IN_TRANSIT"] } }] } }),
     // Delivered assets are counted from Inventory, not from orders: bulk Excel
     // imports never created an order, so the order table alone undercounts them.
-    prisma.inventoryItem.count({ where: DELIVERED_INVENTORY_WHERE }),
+    canSyncInventory ? prisma.inventoryItem.count({ where: DELIVERED_INVENTORY_WHERE }) : Promise.resolve(0),
   ]);
 
-  const warehouses = await getWarehouses();
-
-  const activeTab = searchParams.tab === "reverse" ? "reverse" : "forward";
+  const warehouses = activeTab === "forward" ? await getWarehouses() : [];
 
   // The reverse tab is one queue that walks a request from partner alignment all
   // the way to docket assignment; Finance steps in for the DC and E-Way bill in
@@ -204,7 +223,7 @@ export default async function LogisticsPage(props: { searchParams: Promise<Recor
   };
 
   // The badge counts the whole queue; filters only narrow what is listed.
-  const pipelineCount = await prisma.reversePickupRequest.count({ where: rpBaseWhere });
+  // (pipelineCount is fetched below only when reverse tab is active.)
 
   const pipelineColumnFilters = parseColumnFilters(searchParams, PIPELINE_FILTER_KEYS);
   const pipelineSearch = typeof searchParams.asearch === "string" ? searchParams.asearch.trim() : "";
@@ -225,31 +244,39 @@ export default async function LogisticsPage(props: { searchParams: Promise<Recor
   if (pipelineColumnFilters.acity) rpWhere.city = { in: pipelineColumnFilters.acity };
   if (pipelineColumnFilters.astatus) rpWhere.status = { in: pipelineColumnFilters.astatus as ReversePickupStatus[] };
 
-  const reverseTotalCount = await prisma.reversePickupRequest.count({ where: rpWhere });
-  const reverseTotalPages = Math.max(1, Math.ceil(reverseTotalCount / rlimit));
-  const safeRPage = Math.min(rpage, reverseTotalPages);
-
-  const rpRequests = await prisma.reversePickupRequest.findMany({
-    where: rpWhere,
-    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-    skip: (safeRPage - 1) * rlimit,
-    take: rlimit,
-  });
-
-  // Filter dropdown values for the pipeline queue.
+  let reverseTotalCount = 0;
+  let reverseTotalPages = 1;
+  let safeRPage = rpage;
+  let pipelineCount = 0;
+  let rpRequests: Awaited<ReturnType<typeof prisma.reversePickupRequest.findMany>> = [];
   const reverseColumnFilterValues: Record<string, { value: string; count: number }[]> = {};
-  const [aSerial, aModel, aEmployee, aCity, aStatus] = await Promise.all([
-    prisma.reversePickupRequest.groupBy({ by: ["serialNumber"], where: rpWhere, _count: { _all: true } }),
-    prisma.reversePickupRequest.groupBy({ by: ["model"], where: rpWhere, _count: { _all: true } }),
-    prisma.reversePickupRequest.groupBy({ by: ["employeeName"], where: rpWhere, _count: { _all: true } }),
-    prisma.reversePickupRequest.groupBy({ by: ["city"], where: rpWhere, _count: { _all: true } }),
-    prisma.reversePickupRequest.groupBy({ by: ["status"], where: rpWhere, _count: { _all: true } }),
-  ]);
-  reverseColumnFilterValues.aserial = aSerial.map(r => ({ value: r.serialNumber ?? "(Blank)", count: r._count._all })).sort((a, b) => a.value.localeCompare(b.value));
-  reverseColumnFilterValues.amodel = aModel.map(r => ({ value: r.model ?? "(Blank)", count: r._count._all })).sort((a, b) => a.value.localeCompare(b.value));
-  reverseColumnFilterValues.aemployee = aEmployee.map(r => ({ value: r.employeeName ?? "(Blank)", count: r._count._all })).sort((a, b) => a.value.localeCompare(b.value));
-  reverseColumnFilterValues.acity = aCity.map(r => ({ value: r.city ?? "(Blank)", count: r._count._all })).sort((a, b) => a.value.localeCompare(b.value));
-  reverseColumnFilterValues.astatus = aStatus.map(r => ({ value: r.status ?? "(Blank)", count: r._count._all })).sort((a, b) => a.value.localeCompare(b.value));
+
+  if (activeTab === "reverse") {
+    pipelineCount = await prisma.reversePickupRequest.count({ where: rpBaseWhere });
+    reverseTotalCount = await prisma.reversePickupRequest.count({ where: rpWhere });
+    reverseTotalPages = Math.max(1, Math.ceil(reverseTotalCount / rlimit));
+    safeRPage = Math.min(rpage, reverseTotalPages);
+
+    const [rpRows, aSerial, aModel, aEmployee, aCity, aStatus] = await Promise.all([
+      prisma.reversePickupRequest.findMany({
+        where: rpWhere,
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        skip: (safeRPage - 1) * rlimit,
+        take: rlimit,
+      }),
+      prisma.reversePickupRequest.groupBy({ by: ["serialNumber"], where: rpWhere, _count: { _all: true } }),
+      prisma.reversePickupRequest.groupBy({ by: ["model"], where: rpWhere, _count: { _all: true } }),
+      prisma.reversePickupRequest.groupBy({ by: ["employeeName"], where: rpWhere, _count: { _all: true } }),
+      prisma.reversePickupRequest.groupBy({ by: ["city"], where: rpWhere, _count: { _all: true } }),
+      prisma.reversePickupRequest.groupBy({ by: ["status"], where: rpWhere, _count: { _all: true } }),
+    ]);
+    rpRequests = rpRows;
+    reverseColumnFilterValues.aserial = aSerial.map((r: any) => ({ value: r.serialNumber ?? "(Blank)", count: r._count._all })).sort((a: any, b: any) => a.value.localeCompare(b.value));
+    reverseColumnFilterValues.amodel = aModel.map((r: any) => ({ value: r.model ?? "(Blank)", count: r._count._all })).sort((a: any, b: any) => a.value.localeCompare(b.value));
+    reverseColumnFilterValues.aemployee = aEmployee.map((r: any) => ({ value: r.employeeName ?? "(Blank)", count: r._count._all })).sort((a: any, b: any) => a.value.localeCompare(b.value));
+    reverseColumnFilterValues.acity = aCity.map((r: any) => ({ value: r.city ?? "(Blank)", count: r._count._all })).sort((a: any, b: any) => a.value.localeCompare(b.value));
+    reverseColumnFilterValues.astatus = aStatus.map((r: any) => ({ value: r.status ?? "(Blank)", count: r._count._all })).sort((a: any, b: any) => a.value.localeCompare(b.value));
+  }
 
   // Every reverse row exposes the same shape, so the date serialization lives in
   // one place instead of drifting between near-identical maps.

@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+﻿import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { InventoryTable } from "@/components/inventory/inventory-table";
 import { InventoryHeader } from "@/components/inventory/inventory-header";
@@ -49,7 +49,7 @@ export default async function InventoryPage(props: { searchParams: Promise<Recor
     trackingStatus: "trackingStatus",
   }));
 
-  const [inventoryItems, totalCount, newCount, availableCount, allocatedCount, qcPendingCount] = await Promise.all([
+  const [inventoryItems, totalCount, statusCountsAll] = await Promise.all([
     prisma.inventoryItem.findMany({
       where,
       skip,
@@ -68,11 +68,17 @@ export default async function InventoryPage(props: { searchParams: Promise<Recor
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
     }),
     prisma.inventoryItem.count({ where }),
-    prisma.inventoryItem.count({ where: { status: "PROVISION_PENDING" } }),
-    prisma.inventoryItem.count({ where: { status: "ASSET_RETURN_TO_WAREHOUSE" } }),
-    prisma.inventoryItem.count({ where: { status: { in: DEPLOYED_STATUSES } } }),
-    prisma.inventoryItem.count({ where: { status: "QC_PENDING" } }),
+    prisma.inventoryItem.groupBy({
+      by: ["status"],
+      _count: { _all: true },
+    }),
   ]);
+
+  const statusCountMap = new Map(statusCountsAll.map((r) => [r.status, r._count._all]));
+  const newCount = statusCountMap.get("PROVISION_PENDING") ?? 0;
+  const availableCount = statusCountMap.get("ASSET_RETURN_TO_WAREHOUSE") ?? 0;
+  const qcPendingCount = statusCountMap.get("QC_PENDING") ?? 0;
+  const allocatedCount = DEPLOYED_STATUSES.reduce((sum, s) => sum + (statusCountMap.get(s) ?? 0), 0);
 
   const colGroups = await Promise.all([
     prisma.inventoryItem.groupBy({ by: ["serialNumber"], where, _count: { _all: true } }),

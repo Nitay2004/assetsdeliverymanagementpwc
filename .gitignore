@@ -70,6 +70,12 @@ vitest.config.ts
 # Vendored dependency tarballs must be committed so Docker builds work offline
 !vendor/*.tgz
 
+# SSL/cert materials (private keys) - never commit
+*.zip
+*.pfx
+*.key
+SSL Certificate*/
+
 
 # Ignore vscode AI rules
 .github/instructions/codacy.instructions.md
