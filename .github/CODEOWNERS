@@ -1,0 +1,9 @@
+# CI/CD aur image build inputs — owner review required for changes
+/.github/ @Nitay2004
+/.github/CODEOWNERS @Nitay2004
+/.github/workflows/ @Nitay2004
+/Dockerfile @Nitay2004
+/docker-compose.yml @Nitay2004
+/package.json @Nitay2004
+/package-lock.json @Nitay2004
+/deploy/env.production.example @Nitay2004
