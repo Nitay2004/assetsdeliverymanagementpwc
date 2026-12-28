@@ -8,6 +8,7 @@ import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
+  canModuleAction,
   getDefaultPermissions,
   type ModuleId,
   type ModulePermission,
@@ -22,12 +23,38 @@ import { allowAbuseBudget } from "@/lib/abuse-limit";
 const ADMIN_WINDOW = 15 * 60 * 1000;
 const ADMIN_MUTATION_MAX = 30;
 
-async function requireAdmin() {
+// Role alone is not enough: a delegated ADMIN can have individual Admin-module
+// actions disabled in the DB. Every user-management action must check the
+// caller's persisted permissions for the specific action it performs.
+async function requireAdminAction(action: keyof ModulePermission) {
   const user = await getSession();
   if (!user || user.role !== "ADMIN") {
     throw new Error("Unauthorized");
   }
+  if (!canModuleAction(user.permissions, user.role, "admin", action)) {
+    throw new Error("Permission denied");
+  }
   return user;
+}
+
+// Creating another ADMIN, editing an ADMIN account, or granting Admin-module
+// permissions is privilege-bearing even when the caller has canCreate/canEdit.
+// Require all four Admin-module flags so a restricted ADMIN cannot bootstrap a
+// full administrator and escalate.
+function assertFullAdmin(user: { permissions: unknown; role: string }) {
+  const full = (["canView", "canCreate", "canEdit", "canDelete"] as const).every((flag) =>
+    canModuleAction(user.permissions, user.role, "admin", flag)
+  );
+  if (!full) {
+    throw new Error("Permission denied");
+  }
+}
+
+function hasAnyAdminPermission(permissions: unknown): boolean {
+  if (!permissions || typeof permissions !== "object") return false;
+  const admin = (permissions as Record<string, unknown>).admin;
+  if (!admin || typeof admin !== "object") return false;
+  return Object.values(admin as Record<string, unknown>).some((value) => value === true);
 }
 
 const MODULE_IDS: ModuleId[] = [
@@ -107,7 +134,7 @@ async function assertAnotherActiveAdmin(userId: string) {
 }
 
 export async function getUsers() {
-  await requireAdmin();
+  await requireAdminAction("canView");
   return prisma.user.findMany({
     orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     select: {
@@ -123,7 +150,7 @@ export async function getUsers() {
 }
 
 export async function createUser(formData: FormData) {
-  const currentUser = await requireAdmin();
+  const currentUser = await requireAdminAction("canCreate");
 
   if (!(await allowAbuseBudget("admin-user-create", currentUser.id, ADMIN_MUTATION_MAX, ADMIN_WINDOW))) {
     return { success: false, error: "Too many user-management requests. Please try again later." };
@@ -144,6 +171,11 @@ export async function createUser(formData: FormData) {
   const validRoles = Object.values(UserRole);
   if (role && !validRoles.includes(role as UserRole)) {
     return { success: false, error: "Invalid role." };
+  }
+  // Creating an ADMIN grants unrestricted default permissions — only a fully
+  // privileged admin may do that.
+  if (role === "ADMIN") {
+    assertFullAdmin(currentUser);
   }
 
   const existing = await prisma.user.findUnique({ where: { email } });
@@ -178,7 +210,7 @@ export async function createUser(formData: FormData) {
 }
 
 export async function updateUser(userId: string, formData: FormData) {
-  const currentUser = await requireAdmin();
+  const currentUser = await requireAdminAction("canEdit");
 
   if (!(await allowAbuseBudget("admin-user-update", currentUser.id, ADMIN_MUTATION_MAX, ADMIN_WINDOW))) {
     return { success: false, error: "Too many user-management requests. Please try again later." };
@@ -198,6 +230,12 @@ export async function updateUser(userId: string, formData: FormData) {
 
   const nextRole = role ? (role as UserRole) : existing.role;
   const roleChanged = nextRole !== existing.role;
+
+  // Editing an ADMIN account or promoting someone to ADMIN is a full-admin
+  // operation regardless of the caller's individual Admin-module flags.
+  if (existing.role === "ADMIN" || nextRole === "ADMIN") {
+    assertFullAdmin(currentUser);
+  }
 
   // An admin must not change their own role or disable themselves: either can
   // create an unrecoverable lockout, and both are easy to do by accident.
@@ -268,7 +306,7 @@ export async function updateUser(userId: string, formData: FormData) {
 }
 
 export async function updateUserPermissions(userId: string, permissions: Permissions) {
-  const currentUser = await requireAdmin();
+  const currentUser = await requireAdminAction("canEdit");
 
   if (!(await allowAbuseBudget("admin-permissions", currentUser.id, ADMIN_MUTATION_MAX, ADMIN_WINDOW))) {
     return { success: false, error: "Too many permission changes. Please try again later." };
@@ -276,7 +314,7 @@ export async function updateUserPermissions(userId: string, permissions: Permiss
 
   const target = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, role: true },
+    select: { id: true, role: true, permissions: true },
   });
   if (!target) return { success: false, error: "User not found." };
 
@@ -285,6 +323,16 @@ export async function updateUserPermissions(userId: string, permissions: Permiss
     safePermissions = sanitizePermissions(permissions, target.role);
   } catch (err) {
     return { success: false, error: (err as Error).message };
+  }
+
+  // Only a full admin may edit an ADMIN's permissions or grant any Admin-module
+  // flag (including to themselves).
+  if (
+    target.role === "ADMIN" ||
+    hasAnyAdminPermission(target.permissions) ||
+    hasAnyAdminPermission(safePermissions)
+  ) {
+    assertFullAdmin(currentUser);
   }
 
   await prisma.user.update({
@@ -310,7 +358,7 @@ export async function updateUserPermissions(userId: string, permissions: Permiss
 }
 
 export async function deleteUser(userId: string) {
-  const currentUser = await requireAdmin();
+  const currentUser = await requireAdminAction("canDelete");
 
   if (!(await allowAbuseBudget("admin-user-delete", currentUser.id, ADMIN_MUTATION_MAX, ADMIN_WINDOW))) {
     return { success: false, error: "Too many user-management requests. Please try again later." };
@@ -322,6 +370,10 @@ export async function deleteUser(userId: string) {
 
   const target = await prisma.user.findUnique({ where: { id: userId } });
   if (!target) return { success: false, error: "User not found." };
+
+  if (target.role === "ADMIN" || hasAnyAdminPermission(target.permissions)) {
+    assertFullAdmin(currentUser);
+  }
 
   if (target.role === "ADMIN" && target.isActive) {
     try {
@@ -345,7 +397,7 @@ export async function deleteUser(userId: string) {
 }
 
 export async function toggleUserStatus(userId: string) {
-  const currentUser = await requireAdmin();
+  const currentUser = await requireAdminAction("canEdit");
 
   if (!(await allowAbuseBudget("admin-user-status", currentUser.id, ADMIN_MUTATION_MAX, ADMIN_WINDOW))) {
     return { success: false, error: "Too many user-management requests. Please try again later." };
@@ -353,6 +405,10 @@ export async function toggleUserStatus(userId: string) {
 
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) return { success: false, error: "User not found." };
+
+  if (user.role === "ADMIN" || hasAnyAdminPermission(user.permissions)) {
+    assertFullAdmin(currentUser);
+  }
 
   if (currentUser.id === userId && user.isActive) {
     return { success: false, error: "You cannot disable your own account." };
@@ -389,7 +445,7 @@ export async function toggleUserStatus(userId: string) {
 }
 
 export async function resetUserPermissions(userId: string) {
-  const currentUser = await requireAdmin();
+  const currentUser = await requireAdminAction("canEdit");
 
   if (!(await allowAbuseBudget("admin-permissions-reset", currentUser.id, ADMIN_MUTATION_MAX, ADMIN_WINDOW))) {
     return { success: false, error: "Too many permission changes. Please try again later." };
@@ -397,6 +453,11 @@ export async function resetUserPermissions(userId: string) {
 
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) return { success: false, error: "User not found." };
+
+  // Resetting an ADMIN restores full ADMIN defaults, so it is a full-admin op.
+  if (user.role === "ADMIN" || hasAnyAdminPermission(user.permissions)) {
+    assertFullAdmin(currentUser);
+  }
 
   await prisma.user.update({
     where: { id: userId },
