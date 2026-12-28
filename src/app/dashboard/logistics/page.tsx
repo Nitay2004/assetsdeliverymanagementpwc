@@ -1,6 +1,6 @@
 ﻿import { prisma } from "@/lib/prisma";
 import { toIsoOrNull } from "@/lib/date-only";
-import { getSession } from "@/lib/auth";
+import { requirePageAccess } from "@/lib/page-access";
 import { redirect } from "next/navigation";
 import { Package, Truck, ClipboardList, FileText, Hash, Laptop } from "lucide-react";
 import { LogisticsTable } from "@/components/logistics/logistics-table";
@@ -52,7 +52,7 @@ export default async function LogisticsPage(props: { searchParams: Promise<Recor
   const rlimit = Math.min(100, Math.max(1, parseInt(typeof searchParams.rlimit === "string" ? searchParams.rlimit : "10", 10) || 10));
   const selectedId = typeof searchParams.selected === "string" ? searchParams.selected : undefined;
   const search = typeof searchParams.search === "string" ? searchParams.search.trim() : "";
-  const user = await getSession();
+  const user = await requirePageAccess("logistics");
   const canManage = !!(user && (user.role === "ADMIN" || user.role === "LOGISTICS"));
   const canSyncInventory = !!(
     user &&

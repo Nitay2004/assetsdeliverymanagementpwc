@@ -1,6 +1,5 @@
-import { getSession } from "@/lib/auth";
+import { requirePageAccess } from "@/lib/page-access";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/permissions";
 import { VendorTable } from "@/components/vendor-master/vendor-table";
 import { parseColumnFilters, collectBlankTokenConditions, andFilterConditions } from "@/lib/column-filters";
 import type { Prisma } from "@prisma/client";
@@ -9,8 +8,7 @@ const VENDOR_FILTER_KEYS = ["grnNumber", "name", "contactPerson", "phone", "emai
 
 export default async function VendorMasterPage(props: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const searchParams = await props.searchParams;
-  const user = await getSession();
-  requirePermission(user, "vendor-master", "canView");
+  const user = await requirePageAccess("vendor-master");
   const canManage = !!(user && user.role === "ADMIN");
 
   const page = Math.max(1, parseInt(typeof searchParams.page === "string" ? searchParams.page : "1", 10) || 1);

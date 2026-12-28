@@ -10,10 +10,16 @@ const POD_VIEW_MODULES = ["inventory", "logistics", "reverse-pickup", "warehouse
 export async function GET(req: NextRequest) {
   const user = await getSession();
   if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401, headers: { "Cache-Control": "no-store" } }
+    );
   }
   if (!POD_VIEW_MODULES.some(m => canViewModule(user.permissions, user.role, m))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    return NextResponse.json(
+      { error: "Forbidden" },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
+    );
   }
 
   const filePath = req.nextUrl.searchParams.get("path");
@@ -22,7 +28,10 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    return NextResponse.json({ url: await podFileUrl(filePath) });
+    return NextResponse.json(
+      { url: await podFileUrl(filePath) },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
   } catch (err) {
     console.error("pod-url error:", err);
     return NextResponse.json({ error: "Failed to build URL" }, { status: 500 });

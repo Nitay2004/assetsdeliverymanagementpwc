@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
-import { getSession } from "@/lib/auth";
+import { requirePageAccess } from "@/lib/page-access";
 import { canEditEntity } from "@/lib/entity-lock";
 import { EditInventoryForm } from "./edit-form";
 
@@ -16,7 +16,7 @@ export default async function EditInventoryPage(props: { params: Promise<{ id: s
   const item = await prisma.inventoryItem.findUnique({ where: { id } });
   if (!item) notFound();
 
-  const user = await getSession();
+  const user = await requirePageAccess("inventory");
 
   return <EditInventoryForm
     entityLocked={!canEditEntity(user?.role, item.entity)}

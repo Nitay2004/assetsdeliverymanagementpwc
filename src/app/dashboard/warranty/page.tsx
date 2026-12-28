@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/auth";
+import { requirePageAccess } from "@/lib/page-access";
 import { Shield, CheckCircle, AlertCircle } from "lucide-react";
 import { WarrantyItemTable } from "@/components/warranty/warranty-item-table";
 import { parseColumnFilters, collectBlankTokenConditions, andFilterConditions } from "@/lib/column-filters";
@@ -14,7 +14,7 @@ const WARRANTY_FILTER_KEYS = ["serialNumber", "model", "warrantyPeriod"];
 export default async function WarrantyPage(props: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const searchParams = await props.searchParams;
   const selectedId = typeof searchParams.selected === "string" ? searchParams.selected : undefined;
-  const user = await getSession();
+  const user = await requirePageAccess("warranty");
   const canManage = !!(user && (user.role === "ADMIN" || user.role === "WARRANTY"));
 
   const page = Math.max(1, parseInt(typeof searchParams.page === "string" ? searchParams.page : "1", 10) || 1);

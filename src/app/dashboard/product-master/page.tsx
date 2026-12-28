@@ -1,6 +1,5 @@
-import { getSession } from "@/lib/auth";
+import { requirePageAccess } from "@/lib/page-access";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/permissions";
 import { ProductTable } from "@/components/product-master/product-table";
 import { parseColumnFilters, collectBlankTokenConditions, andFilterConditions, BLANK_TOKEN } from "@/lib/column-filters";
 import type { Prisma } from "@prisma/client";
@@ -9,8 +8,7 @@ const PRODUCT_FILTER_KEYS = ["make", "model", "partNo", "description", "hsnCode"
 
 export default async function ProductMasterPage(props: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const searchParams = await props.searchParams;
-  const user = await getSession();
-  requirePermission(user, "product-master", "canView");
+  const user = await requirePageAccess("product-master");
   const canManage = !!(user && user.role === "ADMIN");
 
   const page = Math.max(1, parseInt(typeof searchParams.page === "string" ? searchParams.page : "1", 10) || 1);
