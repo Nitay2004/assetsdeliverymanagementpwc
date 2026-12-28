@@ -7,14 +7,20 @@ import { generateDcPdf } from "@/lib/dc-pdf";
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const user = await getSession();
+  if (!user) {
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401, headers: { "Cache-Control": "no-store" } }
+    );
+  }
   if (
-    !user ||
-    !(
-      canViewModule(user.permissions, user.role, "finance") ||
-      canViewModule(user.permissions, user.role, "logistics")
-    )
+    !canViewModule(user.permissions, user.role, "finance") &&
+    !canViewModule(user.permissions, user.role, "logistics")
   ) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json(
+      { error: "Forbidden" },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
+    );
   }
 
   const dc = await prisma.deliveryChallan.findUnique({
@@ -105,6 +111,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     headers: {
       "Content-Type": "application/pdf",
       "Content-Disposition": `attachment; filename="DC-${dc.dcNumber}.pdf"`,
+      "Cache-Control": "private, no-store",
     },
   });
 }

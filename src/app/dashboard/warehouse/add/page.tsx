@@ -1,6 +1,8 @@
+import { requirePageAccess } from "@/lib/page-access";
 import { OrderForm } from "@/components/orders/order-form";
 
-export default function AddOrderPage() {
+export default async function AddOrderPage() {
+  await requirePageAccess("warehouse");
   return (
     <div className="max-w-2xl mx-auto space-y-6">
       <div>

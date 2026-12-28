@@ -1,5 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
+import { canViewModule, type ModuleId } from "@/lib/permissions";
+import { redirect } from "next/navigation";
 import {
   Package,
   Truck,
@@ -61,7 +63,14 @@ export default async function DashboardPage(props: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const user = await getSession();
-  const isPwc = user?.role === "PWC";
+  if (!user) redirect("/");
+  const isPwc = user.role === "PWC";
+  const canView = (moduleId: ModuleId) => canViewModule(user.permissions, user.role, moduleId);
+  const canViewInventory = canView("inventory");
+  const canViewWarehouse = canView("warehouse");
+  const canViewReverse = canView("reverse-pickup");
+  const canForward = canViewWarehouse || canView("provisioning") || canView("finance") || canView("logistics");
+  const canViewActivity = canViewWarehouse || canViewInventory;
   const searchParams = await props.searchParams;
 
   // Validate the date range before it reaches Prisma. Bad values such as
@@ -222,24 +231,28 @@ export default async function DashboardPage(props: {
   const newStockByWarehouse = warehouseBreakdown("PROVISION_PENDING");
   const availableByWarehouse = warehouseBreakdown("ASSET_RETURN_TO_WAREHOUSE");
 
-  // Recent activity
+  // Recent activity — only surface rows from modules the signed-in user can open.
   const activities = [
-    ...recentOrders.map((o) => ({
-      id: `order-${o.id}`,
-      message: `Order for ${o.clientName} → ${o.deliveryLocation} (${STATUS_CONFIG[o.status]?.label ?? o.status})`,
-      time: timeAgo(o.updatedAt),
-      module: "Orders",
-      // There is no `?selected=` handler on the warehouse list; the order detail
-      // page is the route that actually opens the clicked order.
-      href: `/dashboard/warehouse/${o.id}`,
-    })),
-    ...recentInventory.map((i) => ({
-      id: `inv-${i.id}`,
-      message: `${i.model} (${i.serialNumber}) assigned`,
-      time: timeAgo(i.updatedAt),
-      module: "Inventory",
-      href: `/dashboard/inventory?selected=${i.id}`,
-    })),
+    ...(canViewWarehouse
+      ? recentOrders.map((o) => ({
+          id: `order-${o.id}`,
+          message: `Order for ${o.clientName} → ${o.deliveryLocation} (${STATUS_CONFIG[o.status]?.label ?? o.status})`,
+          time: timeAgo(o.updatedAt),
+          module: "Orders",
+          // There is no `?selected=` handler on the warehouse list; the order detail
+          // page is the route that actually opens the clicked order.
+          href: `/dashboard/warehouse/${o.id}`,
+        }))
+      : []),
+    ...(canViewInventory
+      ? recentInventory.map((i) => ({
+          id: `inv-${i.id}`,
+          message: `${i.model} (${i.serialNumber}) assigned`,
+          time: timeAgo(i.updatedAt),
+          module: "Inventory",
+          href: `/dashboard/inventory?selected=${i.id}`,
+        }))
+      : []),
   ]
     .sort((a, b) => {
       // Sort by most recent
@@ -254,15 +267,16 @@ export default async function DashboardPage(props: {
     })
     .slice(0, 8);
 
-  // Quick-links for modules
-  const modules = [
-    { label: "Inventory", href: "/dashboard/inventory", icon: <Package className="size-4" />, count: totalInventory, desc: "Total items" },
-    { label: "Assigned Assets", href: "/dashboard/assigned-assets", icon: <Users className="size-4" />, count: allocatedStock, desc: "Allocated to users" },
-    { label: "Warehouse", href: "/dashboard/warehouse", icon: <Layers className="size-4" />, count: pendingAllocationCount, desc: "Pending allocation" },
-    { label: "Provisioning", href: "/dashboard/provisioning", icon: <Laptop className="size-4" />, count: pipeline.statusCounts.ALLOCATED + pipeline.statusCounts.IN_PROVISIONING, desc: "In progress" },
-    { label: "Finance", href: "/dashboard/finance", icon: <CheckCircle className="size-4" />, count: pipeline.statusCounts.IN_PROVISIONING + pipeline.statusCounts.DC_GENERATED + pipeline.statusCounts.INVOICED, desc: "Pending finance" },
-    { label: "Logistics", href: "/dashboard/logistics", icon: <Truck className="size-4" />, count: pipeline.statusCounts.DC_GENERATED + pipeline.statusCounts.PACKED_AND_LABELLED + pipeline.statusCounts.DISPATCHED, desc: "In logistics" },
-    { label: "Warranty", href: "/dashboard/warranty", icon: <ShieldCheck className="size-4" />, count: warrantyPendingCount, desc: "Needs warranty" },
+  // Quick-links for modules — never show a module (or its counts) to a user who
+  // cannot view that module.
+  const modules: Array<{ label: string; href: string; icon: React.ReactNode; count: number; desc: string; module: ModuleId }> = [
+    { label: "Inventory", href: "/dashboard/inventory", icon: <Package className="size-4" />, count: totalInventory, desc: "Total items", module: "inventory" },
+    { label: "Assigned Assets", href: "/dashboard/assigned-assets", icon: <Users className="size-4" />, count: allocatedStock, desc: "Allocated to users", module: "assigned-assets" },
+    { label: "Warehouse", href: "/dashboard/warehouse", icon: <Layers className="size-4" />, count: pendingAllocationCount, desc: "Pending allocation", module: "warehouse" },
+    { label: "Provisioning", href: "/dashboard/provisioning", icon: <Laptop className="size-4" />, count: pipeline.statusCounts.ALLOCATED + pipeline.statusCounts.IN_PROVISIONING, desc: "In progress", module: "provisioning" },
+    { label: "Finance", href: "/dashboard/finance", icon: <CheckCircle className="size-4" />, count: pipeline.statusCounts.IN_PROVISIONING + pipeline.statusCounts.DC_GENERATED + pipeline.statusCounts.INVOICED, desc: "Pending finance", module: "finance" },
+    { label: "Logistics", href: "/dashboard/logistics", icon: <Truck className="size-4" />, count: pipeline.statusCounts.DC_GENERATED + pipeline.statusCounts.PACKED_AND_LABELLED + pipeline.statusCounts.DISPATCHED, desc: "In logistics", module: "logistics" },
+    { label: "Warranty", href: "/dashboard/warranty", icon: <ShieldCheck className="size-4" />, count: warrantyPendingCount, desc: "Needs warranty", module: "warranty" },
   ];
 
   return (
@@ -281,6 +295,7 @@ export default async function DashboardPage(props: {
       </div>
 
       {/* Inventory Section */}
+      {canViewInventory && (
       <div>
         <h2 className="text-lg font-semibold text-foreground mb-4">Inventory</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -298,8 +313,10 @@ export default async function DashboardPage(props: {
           />
         </div>
       </div>
+      )}
 
       {/* Forward Shipment Section */}
+      {canForward && (
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h2 className="text-lg font-semibold text-foreground">Forward Shipment</h2>
@@ -395,8 +412,10 @@ export default async function DashboardPage(props: {
         )}
         </div>
       </div>
+      )}
 
       {/* Reverse Shipment Section */}
+      {canViewReverse && (
       <div>
         <h2 className="text-lg font-semibold text-foreground mb-4">Reverse Shipment</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -481,11 +500,14 @@ export default async function DashboardPage(props: {
           )}
         </div>
       </div>
+      )}
 
       {/* Pipeline + Activity */}
+      {(canForward || canViewActivity) && (
       <div className="grid gap-6 lg:grid-cols-5">
         {/* Order Pipeline */}
-        <div className="lg:col-span-3 rounded-xl glass shadow-sm overflow-hidden">
+        {canForward && (
+        <div className={`${canViewActivity ? "lg:col-span-3" : "lg:col-span-5"} rounded-xl glass shadow-sm overflow-hidden`}>
           <div className="px-6 py-4 border-b border-black/5">
             <h2 className="text-lg font-semibold text-foreground">Order Pipeline</h2>
             <p className="text-xs text-muted-foreground mt-0.5">Orders + Excel inventory across delivery stages</p>
@@ -498,8 +520,10 @@ export default async function DashboardPage(props: {
             )}
           </div>
         </div>
+        )}
 
         {/* Recent Activity */}
+        {canViewActivity && (
         <div className="lg:col-span-2 rounded-xl glass shadow-sm overflow-hidden">
           <div className="px-6 py-4 border-b border-black/5">
             <h2 className="text-lg font-semibold text-foreground">Recent Activity</h2>
@@ -509,13 +533,15 @@ export default async function DashboardPage(props: {
             <RecentActivity activities={activities} />
           </div>
         </div>
+        )}
       </div>
+      )}
 
       {/* Module quick-links */}
       <div>
         <h2 className="text-lg font-semibold text-foreground mb-4">Quick Access</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {modules.map((mod) => (
+          {modules.filter((mod) => canView(mod.module)).map((mod) => (
             <Link
               key={mod.href}
               href={mod.href}

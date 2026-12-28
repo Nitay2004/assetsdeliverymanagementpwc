@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { toIsoOrNull } from "@/lib/date-only";
-import { getSession } from "@/lib/auth";
+import { requirePageAccess } from "@/lib/page-access";
 import { Plus, ArrowLeftRight, Truck, ClipboardCheck, Warehouse, ShieldCheck, FileText, CheckCircle, Clock, Upload } from "lucide-react";
 import Link from "next/link";
 import { ReversePickupTable } from "@/components/reverse-pickup/reverse-pickup-table";
@@ -136,7 +136,7 @@ export default async function ReversePickupPage({
   searchParams: Promise<{ page?: string; limit?: string; search?: string }>;
 }) {
   const params = await searchParams;
-  const user = await getSession();
+  const user = await requirePageAccess("reverse-pickup");
   const canManage = !!(user && (user.role === "ADMIN" || user.role === "REVERSE_PICKUP"));
 
   const page = Math.max(1, parseInt(params.page ?? "1", 10) || 1);

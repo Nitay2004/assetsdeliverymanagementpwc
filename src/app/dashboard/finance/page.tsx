@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { toIsoOrNull } from "@/lib/date-only";
-import { getSession } from "@/lib/auth";
+import { requirePageAccess } from "@/lib/page-access";
 import { redirect } from "next/navigation";
 import { FileText } from "lucide-react";
 import { FinanceOrderTable } from "@/components/finance/finance-order-table";
@@ -32,7 +32,7 @@ export default async function FinancePage(props: { searchParams: Promise<Record<
   const financeSubTab = typeof searchParams.ftab === "string" ? searchParams.ftab : (typeof searchParams.financeTab === "string" ? searchParams.financeTab : "dc");
   const subTab = (financeSubTab === "eway" || financeSubTab === "e-way" || financeSubTab === "eWay") ? "eway" : "dc";
   const forwardStatuses = subTab === "eway" ? FORWARD_EWAY_STATUSES : FORWARD_DC_STATUSES;
-  const user = await getSession();
+  const user = await requirePageAccess("finance");
   const canManage = !!(user && (user.role === "ADMIN" || user.role === "FINANCE"));
 
   if (selectedId) {

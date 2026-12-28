@@ -1,5 +1,5 @@
 ﻿import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/auth";
+import { requirePageAccess } from "@/lib/page-access";
 import { InventoryTable } from "@/components/inventory/inventory-table";
 import { InventoryHeader } from "@/components/inventory/inventory-header";
 import { InventoryStatCards } from "@/components/inventory/inventory-stat-cards";
@@ -19,7 +19,7 @@ export default async function InventoryPage(props: { searchParams: Promise<Recor
   const searchParams = await props.searchParams;
   const selectedId = typeof searchParams.selected === "string" ? searchParams.selected : undefined;
 
-  const user = await getSession();
+  const user = await requirePageAccess("inventory");
   const isAdmin = user?.role === "ADMIN";
 
   const page = Math.max(1, parseInt(searchParams.page as string) || 1);

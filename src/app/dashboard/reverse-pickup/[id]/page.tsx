@@ -1,14 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import { toIsoOrNull } from "@/lib/date-only";
-import { getSession } from "@/lib/auth";
+import { requirePageAccess } from "@/lib/page-access";
 import { canModuleAction } from "@/lib/permissions";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { ReversePickupDetail } from "@/components/reverse-pickup/reverse-pickup-detail";
 
 export default async function ReversePickupDetailPage(props: { params: Promise<{ id: string }> }) {
   const { id } = await props.params;
-  const user = await getSession();
-  if (!user) redirect("/api/auth/clear-session");
+  const user = await requirePageAccess("reverse-pickup");
 
   const request = await prisma.reversePickupRequest.findUnique({ where: { id } });
   if (!request) notFound();

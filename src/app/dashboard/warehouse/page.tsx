@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/auth";
+import { requirePageAccess } from "@/lib/page-access";
 import { Plus, Package, Clock, CheckCircle, AlertCircle, ClipboardCheck } from "lucide-react";
 import Link from "next/link";
 import { PendingAllocationsTable } from "@/components/warehouse/pending-allocations-table";
@@ -42,7 +42,7 @@ export default async function WarehousePage(props: { searchParams: Promise<Recor
   // The Reverse tab has two sub-tabs of its own: the receiving/QC pipeline and
   // the Blanco queue. They page independently of the rest of the page.
   const reverseSubTab = searchParams.rtab === "blanco" ? "blanco" : "pipeline";
-  const user = await getSession();
+  const user = await requirePageAccess("warehouse");
   const canManage = !!(user && (user.role === "ADMIN" || user.role === "WAREHOUSE"));
 
   const isProvisioning = activeTab === "provisioning";
