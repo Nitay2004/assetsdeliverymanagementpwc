@@ -1,4 +1,5 @@
 import { requireAdminPage } from "@/lib/page-access";
+import { canModuleAction } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { UsersTable } from "@/components/admin/users-table";
 import { parseColumnFilters, collectBlankTokenConditions, andFilterConditions } from "@/lib/column-filters";
@@ -8,7 +9,13 @@ const USERS_FILTER_KEYS = ["name", "email", "role", "status"];
 
 export default async function AdminUsersPage(props: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const searchParams = await props.searchParams;
-  await requireAdminPage();
+  const adminUser = await requireAdminPage();
+  const adminCan = (action: "canView" | "canCreate" | "canEdit" | "canDelete") =>
+    canModuleAction(adminUser.permissions, adminUser.role, "admin", action);
+  const canCreate = adminCan("canCreate");
+  const canEdit = adminCan("canEdit");
+  const canDelete = adminCan("canDelete");
+  const isFullAdmin = adminCan("canView") && canCreate && canEdit && canDelete;
 
   const page = Math.max(1, parseInt(typeof searchParams.page === "string" ? searchParams.page : "1", 10) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(typeof searchParams.limit === "string" ? searchParams.limit : "25", 10) || 25));
@@ -86,6 +93,10 @@ export default async function AdminUsersPage(props: { searchParams: Promise<Reco
         totalPages={totalPages}
         limit={limit}
         columnFilterValues={columnFilterValues}
+        canCreate={canCreate}
+        canEdit={canEdit}
+        canDelete={canDelete}
+        isFullAdmin={isFullAdmin}
       />
     </div>
   );

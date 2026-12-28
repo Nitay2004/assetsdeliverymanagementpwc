@@ -50,6 +50,13 @@ const USERS_COLUMNS: ColumnFilterConfig<UserRow>[] = [
   { key: "status", getValue: r => (r.isActive ? "Active" : "Inactive") },
 ];
 
+function hasAdminFlag(permissions: unknown): boolean {
+  if (!permissions || typeof permissions !== "object") return false;
+  const admin = (permissions as Record<string, unknown>).admin;
+  if (!admin || typeof admin !== "object") return false;
+  return Object.values(admin as Record<string, unknown>).some((value) => value === true);
+}
+
 export function UsersTable({
   users,
   totalCount,
@@ -58,6 +65,10 @@ export function UsersTable({
   totalPages,
   limit,
   columnFilterValues,
+  canCreate = true,
+  canEdit = true,
+  canDelete = true,
+  isFullAdmin = true,
 }: {
   users: UserRow[];
   /** Rows matching the filters across all users; `users` is one page. */
@@ -68,6 +79,10 @@ export function UsersTable({
   totalPages?: number;
   limit?: number;
   columnFilterValues?: Record<string, ColumnFilterValue[]>;
+  canCreate?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
+  isFullAdmin?: boolean;
 }) {
   const { toast } = useToast();
   const { showAlert } = useAlert();
@@ -168,9 +183,16 @@ export function UsersTable({
     return (user.permissions as Permissions) || getDefaultPermissions(user.role);
   }
 
+  // Mirrors the server-side full-admin guard: a delegated admin may only manage
+  // non-admin accounts that hold no Admin-module permissions.
+  function canManageTarget(user: UserRow): boolean {
+    return isFullAdmin || (user.role !== "ADMIN" && !hasAdminFlag(user.permissions));
+  }
+
   return (
     <>
       {/* Create Button */}
+      {canCreate && (
       <div className="flex justify-end">
         <button
           onClick={openCreate}
@@ -180,6 +202,7 @@ export function UsersTable({
           Add User
         </button>
       </div>
+      )}
 
       {/* Table */}
       <div className="overflow-x-auto rounded-xl border glass">
@@ -247,34 +270,40 @@ export function UsersTable({
                 </td>
                 <td className="px-4 py-3 text-right">
                   <div className="flex items-center justify-end gap-1">
-                    <button
-                      onClick={() => openPerms(u)}
-                      className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-                      title="Permissions"
-                    >
-                      <Shield className="size-4" />
-                    </button>
-                    <button
-                      onClick={() => handleResetPerms(u.id)}
-                      className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-                      title="Reset permissions to role defaults"
-                    >
-                      <RotateCcw className="size-4" />
-                    </button>
-                    <button
-                      onClick={() => handleToggleStatus(u.id)}
-                      className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-                      title={u.isActive ? "Deactivate" : "Activate"}
-                    >
-                      {u.isActive ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                    </button>
-                    <button
-                      onClick={() => handleDelete(u.id, u.email)}
-                      className="p-1.5 rounded-lg hover:bg-red-100 text-muted-foreground hover:text-red-600 transition-colors"
-                      title="Delete"
-                    >
-                      <Trash2 className="size-4" />
-                    </button>
+                    {canEdit && canManageTarget(u) && (
+                      <>
+                        <button
+                          onClick={() => openPerms(u)}
+                          className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                          title="Permissions"
+                        >
+                          <Shield className="size-4" />
+                        </button>
+                        <button
+                          onClick={() => handleResetPerms(u.id)}
+                          className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                          title="Reset permissions to role defaults"
+                        >
+                          <RotateCcw className="size-4" />
+                        </button>
+                        <button
+                          onClick={() => handleToggleStatus(u.id)}
+                          className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                          title={u.isActive ? "Deactivate" : "Activate"}
+                        >
+                          {u.isActive ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                        </button>
+                      </>
+                    )}
+                    {canDelete && canManageTarget(u) && (
+                      <button
+                        onClick={() => handleDelete(u.id, u.email)}
+                        className="p-1.5 rounded-lg hover:bg-red-100 text-muted-foreground hover:text-red-600 transition-colors"
+                        title="Delete"
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>
@@ -340,7 +369,7 @@ export function UsersTable({
                   onChange={(e) => setForm({ ...form, role: e.target.value })}
                   className="mt-1 w-full rounded-lg border px-3 py-2 text-sm bg-background"
                 >
-                  <option value="ADMIN">Admin</option>
+                  {isFullAdmin && <option value="ADMIN">Admin</option>}
                   <option value="WAREHOUSE">Warehouse</option>
                   <option value="PROVISIONING">Provisioning</option>
                   <option value="FINANCE">Finance</option>
@@ -392,6 +421,8 @@ export function UsersTable({
                 <tbody>
                   {(Object.keys(moduleLabels) as ModuleId[]).map((mod) => {
                     const p = getPerms(permsUser)[mod];
+                    // Only a full admin may change Admin-module flags.
+                    const locked = mod === "admin" && !isFullAdmin;
                     return (
                       <tr key={mod} className="border-b last:border-0 hover:bg-muted/20">
                         <td className="px-3 py-2 font-medium capitalize">{moduleLabels[mod]}</td>
@@ -399,8 +430,10 @@ export function UsersTable({
                           (field) => (
                             <td key={field} className="px-3 py-2 text-center">
                               <button
+                                type="button"
+                                disabled={locked}
                                 onClick={() => handlePermissionToggle(mod, field)}
-                                className={`size-6 rounded-md border transition-colors ${
+                                className={`size-6 rounded-md border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                                   p[field]
                                     ? "bg-primary border-primary text-primary-foreground"
                                     : "bg-background border-input hover:bg-muted"
