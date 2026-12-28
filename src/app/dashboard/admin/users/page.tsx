@@ -1,4 +1,4 @@
-import { getSession } from "@/lib/auth";
+import { requireAdminPage } from "@/lib/page-access";
 import { prisma } from "@/lib/prisma";
 import { UsersTable } from "@/components/admin/users-table";
 import { parseColumnFilters, collectBlankTokenConditions, andFilterConditions } from "@/lib/column-filters";
@@ -8,10 +8,7 @@ const USERS_FILTER_KEYS = ["name", "email", "role", "status"];
 
 export default async function AdminUsersPage(props: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const searchParams = await props.searchParams;
-  const user = await getSession();
-  if (!user || user.role !== "ADMIN") {
-    return <div className="text-center py-20 text-muted-foreground">Access denied.</div>;
-  }
+  await requireAdminPage();
 
   const page = Math.max(1, parseInt(typeof searchParams.page === "string" ? searchParams.page : "1", 10) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(typeof searchParams.limit === "string" ? searchParams.limit : "25", 10) || 25));

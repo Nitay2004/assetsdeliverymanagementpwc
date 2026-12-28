@@ -1,12 +1,12 @@
-import { getSession } from "@/lib/auth";
+import { requirePageAccess } from "@/lib/page-access";
 import { redirect } from "next/navigation";
 import { ReversePickupForm } from "@/components/reverse-pickup/reverse-pickup-form";
 
 export default async function AddReversePickupPage(props: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const user = await getSession();
-  if (!user || (user.role !== "ADMIN" && user.role !== "REVERSE_PICKUP")) {
+  const user = await requirePageAccess("reverse-pickup");
+  if (user.role !== "ADMIN" && user.role !== "REVERSE_PICKUP") {
     redirect("/dashboard/reverse-pickup");
   }
 

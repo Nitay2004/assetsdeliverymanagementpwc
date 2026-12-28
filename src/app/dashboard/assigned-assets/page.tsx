@@ -1,3 +1,4 @@
+import { requirePageAccess } from "@/lib/page-access";
 import { prisma } from "@/lib/prisma";
 import { Users, Laptop, MapPin } from "lucide-react";
 import { AssignedAssetsTable } from "@/components/assigned-assets/assigned-assets-table";
@@ -17,6 +18,7 @@ function safeISO(date: Date | null | undefined): string | null {
 export default async function AssignedAssetsPage(props: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await requirePageAccess("assigned-assets");
   const searchParams = await props.searchParams;
   const selectedId =
     typeof searchParams.selected === "string"

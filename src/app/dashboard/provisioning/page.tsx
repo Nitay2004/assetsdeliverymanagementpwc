@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/auth";
+import { requirePageAccess } from "@/lib/page-access";
 import { redirect } from "next/navigation";
 import { CheckCircle, Clock, Wrench, User, Upload } from "lucide-react";
 import Link from "next/link";
@@ -54,7 +54,7 @@ export default async function ProvisioningPage(props: { searchParams: Promise<Re
   const rqcSubTab = (typeof searchParams.rqctab === "string" && (searchParams.rqctab === "hardware" || searchParams.rqctab === "software" || searchParams.rqctab === "blanco"))
     ? searchParams.rqctab
     : "hardware";
-  const user = await getSession();
+  const user = await requirePageAccess("provisioning");
   const canManage = !!(user && (user.role === "ADMIN" || user.role === "PROVISIONING"));
 
   if (selectedId) {

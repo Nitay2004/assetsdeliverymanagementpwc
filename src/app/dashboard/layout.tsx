@@ -3,6 +3,7 @@ import { Header } from "@/components/dashboard/header";
 import { ModuleGuard } from "@/components/dashboard/module-guard";
 import { BackgroundGrid } from "@/components/dashboard/floating-gradient-mesh";
 import { getSession } from "@/lib/auth";
+import { redirect } from "next/navigation";
 
 export default async function DashboardLayout({
   children,
@@ -10,6 +11,7 @@ export default async function DashboardLayout({
   children: React.ReactNode;
 }) {
   const user = await getSession();
+  if (!user) redirect("/");
   const role = user?.role ?? null;
   const permissions = user?.permissions ?? null;
 
