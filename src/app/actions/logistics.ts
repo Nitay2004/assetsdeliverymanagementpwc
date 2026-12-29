@@ -5,7 +5,12 @@ import { getSession } from "@/lib/auth";
 import { requirePermission } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { syncOrderTrackingStatus } from "@/lib/order-sync";
-import { isValidOrderStatus, orderTransitionError, DOCKET_EDITABLE_STATUSES } from "@/lib/order-status";
+import {
+  isLogisticsOwnedOrderTransition,
+  isValidOrderStatus,
+  orderTransitionError,
+  DOCKET_EDITABLE_STATUSES,
+} from "@/lib/order-status";
 import { validateEwayBillNumber } from "@/lib/eway-bill";
 import { materializeDeliveredInventoryOrders } from "@/lib/inventory-order-materialize";
 import { syncOrderDocumentsToInventory } from "@/lib/document-sync";
@@ -261,21 +266,49 @@ export async function advanceOrderStatus(orderId: string, status: string): Promi
       // so two concurrent advances cannot both succeed (last-write-wins).
       const order = await tx.order.findUnique({
         where: { id: orderId },
-        select: { id: true, status: true },
+        select: {
+          id: true,
+          status: true,
+          deliveryChallans: { select: { id: true }, take: 1 },
+          dockets: {
+            select: { docketNumber: true, ewayBillNumber: true },
+            orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+          },
+          rtoRecords: { select: { id: true }, take: 1 },
+        },
       });
       if (!order) failWith("Order not found.");
 
       const transitionError = orderTransitionError(order.status, status);
       if (transitionError) failWith(transitionError);
 
-      // Finance cannot attach an e-way bill to an order with no docket row.
-      // Refuse to create that half-finished state in the first place.
-      if (status === "EWAY_BILL_REQUESTED" || status === "RTO_EWAY_BILL_REQUESTED") {
-        const docket = await tx.docket.findFirst({
-          where: { orderId },
-          select: { id: true },
-        });
-        if (!docket) failWith("Add a docket before requesting an E-Way Bill.");
+      // Enforce stage ownership: Finance-generated, RTO, delivery-confirmation,
+      // invoicing, warranty and cancellation transitions have dedicated actions
+      // with their own permissions and side effects.
+      if (!isLogisticsOwnedOrderTransition(order.status, status)) {
+        failWith("Only logistics-owned status transitions are allowed here.");
+      }
+
+      // Require the artifacts created by the upstream owning workflows before
+      // advancing into the next logistics stage.
+      const docketWithNumber = order.dockets.find(d => Boolean(d.docketNumber?.trim()));
+      const hasEwayBill = order.dockets.some(d => Boolean(d.ewayBillNumber?.trim()));
+      if (status === "DOCKET_REQUESTED" && order.deliveryChallans.length === 0) {
+        failWith("A delivery challan must be generated before requesting a docket.");
+      }
+      if (
+        (status === "DOCKET_ASSIGNED" ||
+          status === "EWAY_BILL_REQUESTED" ||
+          status === "RTO_EWAY_BILL_REQUESTED") &&
+        !docketWithNumber
+      ) {
+        failWith("Add a docket before advancing this stage.");
+      }
+      if ((status === "PACKED_AND_LABELLED" || status === "RTO_IN_TRANSIT") && !hasEwayBill) {
+        failWith("An E-Way Bill must be generated before advancing this stage.");
+      }
+      if (status === "RTO_DC_REQUESTED" && order.rtoRecords.length === 0) {
+        failWith("An RTO record is required before requesting an RTO DC.");
       }
 
       // A consignment above ₹50,000 must carry an e-way bill before it can be
