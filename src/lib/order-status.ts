@@ -249,3 +249,17 @@ export function orderTransitionError(from: string, to: string): string | null {
   }
   return null;
 }
+
+// Status transitions owned by the Warehouse module. Generic setters exposed as
+// server actions must only accept pairs from this list; every other lifecycle
+// stage belongs to Provisioning, Logistics, Finance or Warranty and must go
+// through that module's dedicated action (which enforces its own permission,
+// expected source state, asset-allocation rules and metadata prerequisites).
+export const WAREHOUSE_OWNED_ORDER_TRANSITIONS: ReadonlyArray<{
+  from: OrderStatus;
+  to: OrderStatus;
+}> = [{ from: "ORDER_PLACED", to: "ALLOCATED" }];
+
+export function isWarehouseOwnedOrderTransition(from: string, to: string): boolean {
+  return WAREHOUSE_OWNED_ORDER_TRANSITIONS.some((t) => t.from === from && t.to === to);
+}
