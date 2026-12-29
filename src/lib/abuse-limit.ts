@@ -1,7 +1,9 @@
-import { createHash } from "crypto";
 import { headers } from "next/headers";
 import { getClientIp } from "@/lib/client-ip";
+import { abuseKey } from "@/lib/abuse-key";
 import { checkRateLimit, resetRateLimit } from "@/lib/rate-limit";
+
+export { hashAbuseIdentity } from "@/lib/abuse-key";
 
 export const ABUSE_WINDOW_MS = 15 * 60 * 1000;
 
@@ -10,17 +12,8 @@ export interface AbuseDecision {
   retryAfterSeconds: number;
 }
 
-/**
- * Stable, non-reversible identity for rate-limit keys. API keys and opaque
- * identifiers never appear in the counter table or in logs.
- */
-export function hashAbuseIdentity(value: string): string {
-  return createHash("sha256").update(value).digest("hex").slice(0, 32);
-}
-
-async function abuseKey(scope: string, identity: string): Promise<string> {
-  const ip = getClientIp(await headers());
-  return `abuse:${scope}:${hashAbuseIdentity(identity)}:${ip}`;
+async function scopedAbuseKey(scope: string, identity: string): Promise<string> {
+  return abuseKey(scope, identity, getClientIp(await headers()));
 }
 
 /**
@@ -38,7 +31,7 @@ export async function checkAbuseBudget(
 ): Promise<AbuseDecision> {
   try {
     const decision = await checkRateLimit(
-      await abuseKey(scope, identity),
+      await scopedAbuseKey(scope, identity),
       maxRequests,
       windowMs,
     );
@@ -68,7 +61,7 @@ export async function resetAbuseBudget(
   windowMs: number = ABUSE_WINDOW_MS,
 ): Promise<void> {
   try {
-    await resetRateLimit(await abuseKey(scope, identity), windowMs);
+    await resetRateLimit(await scopedAbuseKey(scope, identity), windowMs);
   } catch (error) {
     console.error("[rate-limit] abuse reset unavailable", { scope, error });
   }
