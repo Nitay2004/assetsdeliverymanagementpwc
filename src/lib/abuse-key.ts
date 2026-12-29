@@ -11,6 +11,11 @@ export function hashAbuseIdentity(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 32);
 }
 
-export function abuseKey(scope: string, identity: string, ip: string): string {
-  return `abuse:${scope}:${hashAbuseIdentity(identity)}:${ip}`;
+/**
+ * Identity-scoped counter key. Omits the client IP so rotating or spoofing an
+ * IP cannot reset a user's, email's or API key's abuse budget.
+ */
+export function abuseKey(scope: string, identity: string, ip?: string): string {
+  const hash = hashAbuseIdentity(identity);
+  return ip ? `abuse:${scope}:${hash}:${ip}` : `abuse:${scope}:${hash}`;
 }

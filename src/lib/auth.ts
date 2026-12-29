@@ -175,9 +175,13 @@ export async function setPendingTwoFactor(userId: string) {
   );
 }
 
-// Returns the user id awaiting a second factor, or null when the cookie is
-// missing, tampered with, or expired.
-export async function getPendingTwoFactor(): Promise<string | null> {
+// Returns the signed 2FA challenge context, or null when the cookie is
+// missing, tampered with, or expired. `challengeId` identifies this specific
+// password-verified challenge so attempt budgets can be bound to it.
+export async function getPendingTwoFactorChallenge(): Promise<{
+  userId: string;
+  challengeId: string;
+} | null> {
   const cookieStore = await cookies();
   const raw = cookieStore.get(TWO_FACTOR_PENDING_COOKIE_NAME)?.value;
   if (!raw) return null;
@@ -197,7 +201,11 @@ export async function getPendingTwoFactor(): Promise<string | null> {
   if (!userId || !expiresAt) return null;
   if (!/^\d+$/.test(expiresAt) || Number(expiresAt) < Date.now()) return null;
 
-  return userId;
+  return { userId, challengeId: expiresAt };
+}
+
+export async function getPendingTwoFactor(): Promise<string | null> {
+  return (await getPendingTwoFactorChallenge())?.userId ?? null;
 }
 
 export async function clearPendingTwoFactor() {
