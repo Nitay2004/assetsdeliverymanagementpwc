@@ -5,7 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { resolveModuleFromPath, canViewModule } from '@/lib/permissions';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { abuseKey } from '@/lib/abuse-key';
-import { getClientIp } from '@/lib/client-ip';
+import { getClientIp, UNTRUSTED_IP } from '@/lib/client-ip';
 import { getSessionCookieCandidates } from '@/lib/session-cookie';
 
 const ABSOLUTE_TIMEOUT_MS = 8 * 60 * 60 * 1000; // 8 hours absolute maximum
@@ -56,12 +56,12 @@ function heavyApiFlow(pathname: string): { scope: string; max: number } | null {
 async function allowFlowBudget(
   scope: string,
   identity: string,
-  ip: string,
   max: number,
   windowMs: number
 ): Promise<NextResponse | null> {
   try {
-    const decision = await checkRateLimit(abuseKey(scope, identity, ip), max, windowMs);
+    // Identity-only key: rotating or spoofing an IP cannot reset the budget.
+    const decision = await checkRateLimit(abuseKey(scope, identity), max, windowMs);
     if (decision.allowed) return null;
     return NextResponse.json(
       { error: 'Too many requests. Try again later.' },
@@ -130,34 +130,41 @@ async function loadValidSession(sessionToken?: string): Promise<SessionAuth | nu
 
 export async function proxy(request: NextRequest) {
   const ip = getClientIp(request.headers);
+  const hasTrustedIp = ip !== UNTRUSTED_IP;
   const pathname = request.nextUrl.pathname;
   const isApiRoute = pathname.startsWith("/api/");
 
   if (isApiRoute) {
-    const isUpload = pathname === "/api/upload" || pathname === "/api/pods/upload";
+    // Per-IP bursts only apply to an authenticated proxy peer. An untrusted
+    // IP (direct hit, or forged forwarding headers) must not collapse every
+    // client into one shared global bucket; identity-based budgets below and
+    // inside the handlers carry the throttling instead.
+    if (hasTrustedIp) {
+      const isUpload = pathname === "/api/upload" || pathname === "/api/pods/upload";
 
-    const windowMs = isUpload ? UPLOAD_WINDOW : GENERAL_WINDOW;
-    const max = isUpload ? UPLOAD_MAX : GENERAL_MAX;
-    const key = `api:${isUpload ? "upload" : "general"}:${ip}`;
+      const windowMs = isUpload ? UPLOAD_WINDOW : GENERAL_WINDOW;
+      const max = isUpload ? UPLOAD_MAX : GENERAL_MAX;
+      const key = `api:${isUpload ? "upload" : "general"}:${ip}`;
 
-    let decision;
-    try {
-      decision = await checkRateLimit(key, max, windowMs);
-    } catch {
-      // Fail closed: if the shared store is unavailable we cannot prove the
-      // request is within its quota, so refusing is safer than silently
-      // resetting every process to an empty in-memory counter.
-      return NextResponse.json(
-        { error: "Service temporarily unavailable." },
-        { status: 503, headers: { "Cache-Control": "no-store" } }
-      );
-    }
+      let decision;
+      try {
+        decision = await checkRateLimit(key, max, windowMs);
+      } catch {
+        // Fail closed: if the shared store is unavailable we cannot prove the
+        // request is within its quota, so refusing is safer than silently
+        // resetting every process to an empty in-memory counter.
+        return NextResponse.json(
+          { error: "Service temporarily unavailable." },
+          { status: 503, headers: { "Cache-Control": "no-store" } }
+        );
+      }
 
-    if (!decision.allowed) {
-      return NextResponse.json(
-        { error: "Too many requests. Try again later." },
-        { status: 429, headers: { "Retry-After": String(decision.retryAfterSeconds), "Cache-Control": "no-store" } }
-      );
+      if (!decision.allowed) {
+        return NextResponse.json(
+          { error: "Too many requests. Try again later." },
+          { status: 429, headers: { "Retry-After": String(decision.retryAfterSeconds), "Cache-Control": "no-store" } }
+        );
+      }
     }
 
     // Route handlers still perform their own module-permission checks; this is
@@ -177,7 +184,7 @@ export async function proxy(request: NextRequest) {
 
     const flow = heavyApiFlow(pathname);
     if (flow && session) {
-      const blocked = await allowFlowBudget(flow.scope, session.user.id, ip, flow.max, ABUSE_WINDOW);
+      const blocked = await allowFlowBudget(flow.scope, session.user.id, flow.max, ABUSE_WINDOW);
       if (blocked) return blocked;
     }
 
@@ -185,9 +192,10 @@ export async function proxy(request: NextRequest) {
   }
 
   // Server Actions are POSTs to page routes, not /api/*, so the API limiter
-  // above never saw them. Limit the Next-Action transport by client IP; the
-  // login action also has its own account/IP limiter in auth.ts.
-  if (request.method === "POST" && request.headers.get("next-action")) {
+  // above never saw them. Limit the Next-Action transport by authenticated
+  // client IP; the per-user budget below and the login/2FA limits in auth.ts
+  // do not depend on IP at all.
+  if (hasTrustedIp && request.method === "POST" && request.headers.get("next-action")) {
     let decision;
     try {
       decision = await checkRateLimit(`action:${ip}`, ACTION_MAX, ACTION_WINDOW);
@@ -237,7 +245,6 @@ export async function proxy(request: NextRequest) {
     const blocked = await allowFlowBudget(
       "server-action-user",
       session.user.id,
-      ip,
       SERVER_ACTION_USER_MAX,
       ABUSE_WINDOW
     );
