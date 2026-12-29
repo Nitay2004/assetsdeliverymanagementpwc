@@ -7,7 +7,7 @@ import { deployedStatus } from "@/lib/inventory-status";
 import { requirePermission } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
 import { syncOrderTrackingStatus } from "@/lib/order-sync";
-import { orderTransitionError } from "@/lib/order-status";
+import { isWarehouseOwnedOrderTransition, isValidOrderStatus, orderTransitionError } from "@/lib/order-status";
 import { ASSET_STATUS, TERMINAL_ORDER_STATUSES } from "@/lib/asset-status";
 
 export async function allocateInventoryToOrder(
@@ -97,26 +97,47 @@ export async function allocateInventoryToOrder(
   }
 }
 
+// Warehouse may only advance an order from ORDER_PLACED to ALLOCATED after all
+// of its units are allocated. Cross-module stages (provisioning, logistics,
+// finance, warranty) must go through their dedicated actions so the owning
+// module's permission, source-state, metadata and document checks are enforced.
 export async function updateOrderStatus(orderId: string, status: string) {
   const user = await getSession();
   requirePermission(user, "warehouse", "canEdit");
 
-  const order = await prisma.order.findUnique({
-    where: { id: orderId },
-    select: { status: true },
-  });
-  if (!order) throw new Error("Order not found.");
+  await prisma.$transaction(async (tx) => {
+    const order = await tx.order.findUnique({
+      where: { id: orderId },
+      select: {
+        status: true,
+        assets: { select: { inventoryItemId: true } },
+      },
+    });
+    if (!order) throw new Error("Order not found.");
 
-  const transitionError = orderTransitionError(order.status, status);
-  if (transitionError) throw new Error(transitionError);
+    const transitionError = orderTransitionError(order.status, status);
+    if (transitionError) throw new Error(transitionError);
 
-  await prisma.order.update({
-    where: { id: orderId },
-    data: { status: status as any },
+    if (!isValidOrderStatus(status) || !isWarehouseOwnedOrderTransition(order.status, status)) {
+      throw new Error("Only warehouse-owned status transitions are allowed here.");
+    }
+
+    if (status === "ALLOCATED" && !order.assets.every(a => a.inventoryItemId !== null)) {
+      throw new Error("Not all assets are allocated yet.");
+    }
+
+    // Conditional update prevents a concurrent status change from being overwritten.
+    const updated = await tx.order.updateMany({
+      where: { id: orderId, status: order.status },
+      data: { status },
+    });
+    if (updated.count === 0) {
+      throw new Error("Order status changed by another user. Please refresh and try again.");
+    }
   });
 
   await syncOrderTrackingStatus(orderId, status);
-  
+
   revalidatePath("/dashboard/warehouse");
   revalidatePath("/dashboard/provisioning");
   revalidatePath("/dashboard");
