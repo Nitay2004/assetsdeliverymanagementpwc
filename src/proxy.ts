@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { resolveModuleFromPath, canViewModule } from '@/lib/permissions';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { abuseKey } from '@/lib/abuse-key';
 import { getClientIp } from '@/lib/client-ip';
 import { getSessionCookieCandidates } from '@/lib/session-cookie';
 
@@ -25,6 +26,56 @@ const GENERAL_MAX = 120;
 const ACTION_WINDOW = 60 * 1000;
 const ACTION_MAX = 240;
 
+// Per-user, per-flow abuse budgets. These complement the per-IP burst caps
+// above so a single authenticated user cannot repeatedly bulk-import, export
+// whole tables, or hammer creation actions by rotating source IPs, and several
+// users behind one NAT do not share one another's flow quota.
+const ABUSE_WINDOW = 15 * 60 * 1000;
+const IMPORT_FLOW_MAX = 10;
+const EXPORT_FLOW_MAX = 30;
+const MUTATING_API_FLOW_MAX = 60;
+const SERVER_ACTION_USER_MAX = 600;
+
+function heavyApiFlow(pathname: string): { scope: string; max: number } | null {
+  if (
+    pathname === '/api/import-csv' ||
+    pathname === '/api/import-provisioning' ||
+    pathname === '/api/import-reverse-pickup'
+  ) {
+    return { scope: 'api-import', max: IMPORT_FLOW_MAX };
+  }
+  if (pathname.startsWith('/api/export-')) {
+    return { scope: 'api-export', max: EXPORT_FLOW_MAX };
+  }
+  if (pathname === '/api/upload' || pathname === '/api/sync-docket-to-inventory') {
+    return { scope: 'api-mutating', max: MUTATING_API_FLOW_MAX };
+  }
+  return null;
+}
+
+async function allowFlowBudget(
+  scope: string,
+  identity: string,
+  ip: string,
+  max: number,
+  windowMs: number
+): Promise<NextResponse | null> {
+  try {
+    const decision = await checkRateLimit(abuseKey(scope, identity, ip), max, windowMs);
+    if (decision.allowed) return null;
+    return NextResponse.json(
+      { error: 'Too many requests. Try again later.' },
+      { status: 429, headers: { 'Retry-After': String(decision.retryAfterSeconds), 'Cache-Control': 'no-store' } }
+    );
+  } catch {
+    // Fail closed: an unreachable counter store must not become a bypass.
+    return NextResponse.json(
+      { error: 'Service temporarily unavailable.' },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+}
+
 function getSessionToken(req: NextRequest): string | undefined {
   for (const name of getSessionCookieCandidates()) {
     const value = req.cookies.get(name)?.value;
@@ -43,7 +94,7 @@ function deleteCookie(response: NextResponse) {
 interface SessionAuth {
   expiresAt: Date;
   createdAt: Date;
-  user: { role: string; permissions: unknown; isActive: boolean };
+  user: { id: string; role: string; permissions: unknown; isActive: boolean };
 }
 
 // Shared by the page gate and the API gate so an expired/absent session can
@@ -59,7 +110,7 @@ async function loadValidSession(sessionToken?: string): Promise<SessionAuth | nu
       select: {
         expiresAt: true,
         createdAt: true,
-        user: { select: { role: true, permissions: true, isActive: true } },
+        user: { select: { id: true, role: true, permissions: true, isActive: true } },
       },
     });
   } catch {
@@ -111,8 +162,9 @@ export async function proxy(request: NextRequest) {
 
     // Route handlers still perform their own module-permission checks; this is
     // the authentication boundary that used to be missing entirely for /api/.
+    let session: SessionAuth | null = null;
     if (!PUBLIC_API_ROUTES.has(pathname)) {
-      const session = await loadValidSession(getSessionToken(request));
+      session = await loadValidSession(getSessionToken(request));
       if (!session) {
         return deleteCookie(
           NextResponse.json(
@@ -121,6 +173,12 @@ export async function proxy(request: NextRequest) {
           )
         );
       }
+    }
+
+    const flow = heavyApiFlow(pathname);
+    if (flow && session) {
+      const blocked = await allowFlowBudget(flow.scope, session.user.id, ip, flow.max, ABUSE_WINDOW);
+      if (blocked) return blocked;
     }
 
     return NextResponse.next();
@@ -169,6 +227,21 @@ export async function proxy(request: NextRequest) {
 
   if (isLoginPage) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
+  }
+
+  // Per-user budget covering every authenticated Server Action (resource
+  // creation, edits, imports, deletions), complementing the per-IP transport
+  // burst limit above. Login/2FA actions are unauthenticated here and keep
+  // their dedicated per-account limits in actions/auth.ts and actions/two-factor.ts.
+  if (request.method === "POST" && request.headers.get("next-action")) {
+    const blocked = await allowFlowBudget(
+      "server-action-user",
+      session.user.id,
+      ip,
+      SERVER_ACTION_USER_MAX,
+      ABUSE_WINDOW
+    );
+    if (blocked) return blocked;
   }
 
   // Server-side module permission gate (bare /dashboard is always allowed to

@@ -6,6 +6,12 @@ import { revalidatePath } from "next/cache";
 import { parse } from "csv-parse/sync";
 import { normalizeOdaLocation } from "@/lib/location-utils";
 import { calculateSlaStatus } from "@/lib/sla-utils";
+import { canModuleAction } from "@/lib/permissions";
+import { ABUSE_WINDOW_MS, checkAbuseBudget } from "@/lib/abuse-limit";
+
+const IMPORT_CSV_MAX_BYTES = 20 * 1024 * 1024;
+const IMPORT_CSV_MAX_ROWS = 5000;
+const IMPORT_CSV_BUDGET_MAX = 10;
 
 function normalize(s: string): string {
   return s.toLowerCase().replace(/[-/()]+/g, " ").replace(/\s+/g, " ").trim();
@@ -188,8 +194,20 @@ function buildPrismaData(
 
 export async function importInventoryCSV(formData: FormData) {
   const user = await getSession();
-  if (!user || user.role !== "ADMIN") {
-    return { success: false, error: "Unauthorized. Admin access required." };
+  if (!user || !canModuleAction(user.permissions, user.role, "inventory", "canCreate")) {
+    return { success: false, error: "Unauthorized. Inventory create permission required." };
+  }
+
+  // Bulk per-row DB writes need their own per-caller quota, not just the
+  // transport-level rate limit in proxy.ts.
+  const budget = await checkAbuseBudget(
+    "import-inventory-csv",
+    user.id,
+    IMPORT_CSV_BUDGET_MAX,
+    ABUSE_WINDOW_MS
+  );
+  if (!budget.allowed) {
+    return { success: false, error: "Too many imports. Try again later." };
   }
 
   const file = formData.get("file") as File;
@@ -197,8 +215,12 @@ export async function importInventoryCSV(formData: FormData) {
     return { success: false, error: "No file provided." };
   }
 
-  if (!file.name.endsWith(".csv")) {
+  if (!file.name.toLowerCase().endsWith(".csv")) {
     return { success: false, error: "Only .csv files are supported." };
+  }
+
+  if (file.size > IMPORT_CSV_MAX_BYTES) {
+    return { success: false, error: "File exceeds the 20 MB limit." };
   }
 
   const text = await file.text();
@@ -211,6 +233,9 @@ export async function importInventoryCSV(formData: FormData) {
 
   if (records.length < 2) {
     return { success: false, error: "CSV must have a header row and at least one data row." };
+  }
+  if (records.length - 1 > IMPORT_CSV_MAX_ROWS) {
+    return { success: false, error: `CSV exceeds the ${IMPORT_CSV_MAX_ROWS} data row limit.` };
   }
 
   const headers = records[0];
