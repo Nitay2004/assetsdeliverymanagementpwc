@@ -263,3 +263,28 @@ export const WAREHOUSE_OWNED_ORDER_TRANSITIONS: ReadonlyArray<{
 export function isWarehouseOwnedOrderTransition(from: string, to: string): boolean {
   return WAREHOUSE_OWNED_ORDER_TRANSITIONS.some((t) => t.from === from && t.to === to);
 }
+
+// Transitions genuinely owned by the Logistics module (logistics.canEdit).
+// Everything else — DC/E-Way generation (Finance canCreate + documents), RTO
+// creation (logistics.canCreate + RTO record/docket), delivery confirmation,
+// invoicing, warranty updates and cancellation — must go through its dedicated
+// action so that module's permission and side effects are enforced.
+export const LOGISTICS_OWNED_ORDER_TRANSITIONS: ReadonlyArray<{
+  from: OrderStatus;
+  to: OrderStatus;
+}> = [
+  { from: "DC_GENERATED", to: "DOCKET_REQUESTED" },
+  { from: "DOCKET_REQUESTED", to: "DOCKET_ASSIGNED" },
+  { from: "DOCKET_ASSIGNED", to: "EWAY_BILL_REQUESTED" },
+  { from: "EWAY_BILL_GENERATED", to: "PACKED_AND_LABELLED" },
+  { from: "PACKED_AND_LABELLED", to: "DISPATCHED" },
+  { from: "DISPATCHED", to: "DELIVERED" },
+  { from: "RTO", to: "RTO_DC_REQUESTED" },
+  { from: "RTO_DC_GENERATED", to: "RTO_EWAY_BILL_REQUESTED" },
+  { from: "RTO_EWAY_BILL_GENERATED", to: "RTO_IN_TRANSIT" },
+  { from: "RTO_IN_TRANSIT", to: "RTO_DELIVERED_TO_WAREHOUSE" },
+];
+
+export function isLogisticsOwnedOrderTransition(from: string, to: string): boolean {
+  return LOGISTICS_OWNED_ORDER_TRANSITIONS.some((t) => t.from === from && t.to === to);
+}
